@@ -223,9 +223,9 @@ def test_translate_and_switch_language():
     from baron_hub import i18n
     try:
         i18n.set_language("en")
-        assert i18n.t("home.free", gb=12) == "12 GB free"
+        assert i18n.t("time.hm", h=1, m=5) == "1 h 5 min"
         i18n.set_language("zh_Hans")
-        assert i18n.t("mode.battery") == "悭电模式"
+        assert i18n.t("mode.battery") == "省电模式"
         i18n.set_language("zh_Hant")
         assert i18n.t("mode.battery") == "慳電模式"
         assert i18n.t("no.such.key") == "no.such.key"

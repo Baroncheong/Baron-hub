@@ -177,7 +177,8 @@ class Overlay(ctk.CTkToplevel):
         lines = [f"CPU {snap.cpu_pct:4.0f}%{temp}   RAM {snap.ram_pct:3.0f}% ({snap.ram_used_gb:.1f}G)"]
         if g.temp_c is not None:
             lines.append(f"GPU {g.util_pct or 0:4.0f}%   {g.temp_c:.0f}°C  {g.power_w or 0:.0f}W")
-        lines.append(t("overlay.disk", gb=f"{snap.c_free_gb:5.1f}"))
+        for mount, _total, _used, free in snap.drives or []:
+            lines.append(t("overlay.disk", drive=mount.rstrip("\\/")[:2], gb=f"{free / 1024**3:5.0f}"))
         if snap.battery_pct is not None:
             lines.append(t("overlay.battery", pct=f"{snap.battery_pct:3.0f}") + (" ⚡" if snap.plugged_in else ""))
         self.label.configure(text="\n".join(lines))
@@ -350,7 +351,7 @@ class HomePage(Page):
         grid = ctk.CTkFrame(stats, fg_color="transparent")
         grid.pack(fill="x", padx=12, pady=(0, 12))
         self.tiles: dict[str, tuple[ctk.CTkLabel, ctk.CTkProgressBar]] = {}
-        for i, key in enumerate(["cpu", "gpu", "ram", "disk"]):
+        for i, key in enumerate(["cpu", "gpu", "ram"]):
             tile = ctk.CTkFrame(grid, corner_radius=6, fg_color=T.PANEL)
             tile.grid(row=0, column=i, padx=4, sticky="nsew")
             grid.grid_columnconfigure(i, weight=1)
@@ -360,6 +361,9 @@ class HomePage(Page):
             b = bar(tile)
             b.pack(fill="x", padx=12, pady=(2, 12))
             self.tiles[key] = (value, b)
+        self.drive_box = ctk.CTkFrame(stats, fg_color="transparent", height=1)
+        self.drive_box.pack(fill="x", padx=16, pady=(0, 12))
+        self.drive_rows: dict[str, tuple[ctk.CTkLabel, ctk.CTkProgressBar]] = {}
 
         chart_card = card(self)
         self.chart = LineChart(chart_card, t("chart.temp"), "°C", 100, height=130, empty_text=t("chart.no_temp"))
@@ -394,7 +398,7 @@ class HomePage(Page):
         gt = s.gpu.temp_c
         put("gpu", f"{gt:.0f}°C" if gt is not None else t("home.gpu_sleep"), (gt or 0) / 100, T.level(gt, 75, 85))
         put("ram", f"{s.ram_pct:.0f}%", s.ram_pct / 100, T.level(s.ram_pct, 75, 90))
-        put("disk", t("home.free", gb=f"{s.c_free_gb:.0f}"), s.c_used_pct / 100, T.level(s.c_used_pct, 85, 93))
+        fill_drive_rows(self.drive_box, self.drive_rows, s.drives or [])
 
     def update_chart(self, h: sensors.History):
         self.chart.set([("CPU", T.CPU_LINE, h.series("cpu_temp")), ("GPU", T.GPU_LINE, h.series("gpu_temp"))])
@@ -444,7 +448,7 @@ class LivePage(Page):
         cpu = card(self, "CPU")
         self.cpu_line = label(cpu, "…", 14)
         self.cpu_line.pack(fill="x", padx=16)
-        self.cores = ctk.CTkFrame(cpu, fg_color="transparent")
+        self.cores = ctk.CTkFrame(cpu, fg_color="transparent", height=1)
         self.cores.pack(fill="x", padx=12, pady=(4, 12))
         self.core_bars: list[tuple[ctk.CTkLabel, ctk.CTkProgressBar]] = []
 
@@ -455,7 +459,7 @@ class LivePage(Page):
         mem = card(self, t("live.mem"))
         self.mem_line = label(mem, "…")
         self.mem_line.pack(fill="x", padx=16)
-        self.disk_box = ctk.CTkFrame(mem, fg_color="transparent")
+        self.disk_box = ctk.CTkFrame(mem, fg_color="transparent", height=1)
         self.disk_box.pack(fill="x", padx=12, pady=(4, 12))
         self.disk_rows: dict[str, tuple[ctk.CTkLabel, ctk.CTkProgressBar]] = {}
 
@@ -601,11 +605,10 @@ class CleanerPage(Page):
 
     def __init__(self, app):
         super().__init__(app)
-        c = card(self)
-        self.usage = label(c, "", 15)
-        self.usage.pack(fill="x", padx=16, pady=(12, 4))
-        self.usage_bar = bar(c, 10)
-        self.usage_bar.pack(fill="x", padx=16, pady=(0, 14))
+        c = card(self, t("clean.drives"))
+        self.drive_box = ctk.CTkFrame(c, fg_color="transparent", height=1)
+        self.drive_box.pack(fill="x", padx=16, pady=(0, 12))
+        self.drive_rows: dict[str, tuple[ctk.CTkLabel, ctk.CTkProgressBar]] = {}
 
         box = card(self, t("clean.pick"))
         self.checks: dict[str, tuple[ctk.CTkCheckBox, ctk.CTkLabel]] = {}
@@ -640,19 +643,23 @@ class CleanerPage(Page):
         big = card(self, t("clean.big"), t("clean.big_sub"))
         brow = ctk.CTkFrame(big, fg_color="transparent")
         brow.pack(fill="x", padx=12)
-        self.scan_btn = button(brow, t("clean.scan"), self.scan_big)
+        self.where = ctk.CTkOptionMenu(brow, values=[t("clean.where_home")], font=font(13), width=220,
+                                       fg_color=T.CARD, button_color=T.BORDER, button_hover_color=T.NAV_HOVER,
+                                       text_color=T.TEXT)
+        self.where.pack(side="left", padx=4, pady=4)
+        self.scan_btn = button(brow, t("clean.scan"), self.scan_big, primary=True)
         self.scan_btn.pack(side="left", padx=4, pady=4)
         button(brow, t("clean.downloads"), lambda: modes.open_target("%USERPROFILE%\\Downloads")).pack(side="left", padx=4)
-        self.big_list = ctk.CTkFrame(big, fg_color="transparent")
+        self.big_list = ctk.CTkFrame(big, fg_color="transparent", height=1)
         self.big_list.pack(fill="x", padx=12, pady=(4, 12))
         self._measured = False
 
     def on_show(self):
-        total, used, free = cleaner.disk_usage()
-        self.usage.configure(text=t("clean.usage", used=cleaner.human(used), total=cleaner.human(total),
-                                    free=cleaner.human(free)))
-        self.usage_bar.set(used / total if total else 0)
-        self.usage_bar.configure(progress_color=T.level(used / total * 100 if total else 0, 85, 93))
+        drives = cleaner.drives()
+        fill_drive_rows(self.drive_box, self.drive_rows, drives)
+        self.where.configure(values=[t("clean.where_home")] + [t("clean.where_drive", drive=d[0]) for d in drives])
+        if not self.where.get():
+            self.where.set(t("clean.where_home"))
         if not self._measured:
             self.measure()
 
@@ -692,8 +699,14 @@ class CleanerPage(Page):
         for w in self.big_list.winfo_children():
             w.destroy()
 
+        choice = self.where.get()
+        root = Path.home()
+        for d in cleaner.drives():
+            if choice == t("clean.where_drive", drive=d[0]):
+                root = Path(d[0])
+
         def work():
-            found = cleaner.biggest_files(Path.home(), top=15)
+            found = cleaner.biggest_files(root, top=20)
             self.app.call(lambda: self.show_big(found))
         threading.Thread(target=work, daemon=True).start()
 
@@ -708,6 +721,25 @@ class CleanerPage(Page):
                          text_color=T.TEXT).pack(side="left")
             label(row, path, 12).pack(side="left", fill="x", expand=True)
             button(row, t("clean.show"), lambda p=path: show_in_explorer(p), width=110, height=28).pack(side="right")
+
+
+def fill_drive_rows(box, rows: dict, drives) -> None:
+    """One line and bar per drive: free space, size, how full."""
+    for mount, total, used, free in drives:
+        if mount not in rows:
+            row = ctk.CTkFrame(box, fg_color="transparent")
+            row.pack(fill="x", pady=2)
+            lab = label(row, "", 13, width=300)
+            lab.pack(side="left")
+            b = bar(row, 8)
+            b.pack(side="left", fill="x", expand=True, padx=(6, 0))
+            rows[mount] = (lab, b)
+        lab, b = rows[mount]
+        pct = used / total * 100 if total else 0
+        lab.configure(text=t("live.disk", mount=mount.rstrip("\\/"), free=f"{free / 1024**3:.0f}",
+                             total=f"{total / 1024**3:.0f}"))
+        b.set(pct / 100)
+        b.configure(progress_color=T.level(pct, 85, 93))
 
 
 def show_in_explorer(path: str) -> None:
@@ -725,7 +757,7 @@ class LauncherPage(Page):
         button(top, t("launcher.add_file"), self.add_file, primary=True).pack(side="left", padx=(0, 6))
         button(top, t("launcher.add_folder"), self.add_folder).pack(side="left", padx=6)
         button(top, t("launcher.add_url"), self.add_url).pack(side="left", padx=6)
-        self.groups = ctk.CTkFrame(self, fg_color="transparent")
+        self.groups = ctk.CTkFrame(self, fg_color="transparent", height=1)
         self.groups.pack(fill="x")
         self.render()
 

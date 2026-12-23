@@ -13,7 +13,7 @@ Baron Hub ships as an **empty shell**: it holds nobody's personal links or folde
 | Tool | What it does |
 |---|---|
 | 🎮📚🔋 One-click modes | Switch between Game, Study and Battery: sets the Windows power mode, the refresh rate of every display, and closes or opens chosen programs |
-| 🧹 C: drive manager | Shows free space on C:; clears temp files, NVIDIA/DirectX shader cache, crash dumps and the Recycle Bin; finds your biggest files; notifies you when C: drops under 15 GB |
+| 🧹 Drives and cleanup | Shows free space on **every drive** (C:, D:, F:…); clears temp files, NVIDIA/DirectX shader cache, crash dumps and the Recycle Bin on C:; finds the biggest files in your user folder or on any whole drive; notifies you when C: drops under 15 GB |
 | 🚀 Launcher | Games, websites and folders on one page, filled from your settings file or auto-detection; add more any time |
 | 📈 Live info | Everything live: per-core CPU load, clock and **CPU temperature**; GPU temperature, load, VRAM, power, clocks and fan; RAM; free space and read/write speed of every drive; network speed; battery; uptime; the busiest programs; plus **every sensor** (temperatures, fan speeds, power, voltages, clocks) |
 | 📉 Live graphs | The last 5 minutes of CPU and GPU temperature, load and power as line charts, on Live info and on Home |
@@ -72,7 +72,7 @@ Baron Hub 本身係一個**空殼**：入面冇任何人嘅私人網址或者資
 | 功能 | 做咩 |
 |---|---|
 | 🎮📚🔋 一鍵模式 | 一撳轉「打機／溫書／慳電」：轉 Windows 電源模式、調所有 mon 嘅刷新率、關同開指定程式 |
-| 🧹 C 盤管家 | 顯示 C 盤剩幾多；清暫存檔、NVIDIA shader 快取、當機記錄、回收筒；搵出最大嘅檔案；剩低過 15 GB 會彈通知 |
+| 🧹 硬碟管家 | 顯示**每隻碟**（C:、D:、F:…）剩幾多；清 C 盤暫存檔、NVIDIA shader 快取、當機記錄、回收筒；喺使用者資料夾或者任何一隻碟搵出最大嘅檔案；C 盤剩低過 15 GB 會彈通知 |
 | 🚀 萬能啟動器 | 遊戲、網站、常用資料夾一頁搞掂；由設定檔或者自動偵測填入，之後仲可以自己加 |
 | 📈 即時資訊 | 成部機嘅 live 數據：CPU 每核使用率、頻率、**CPU 溫度同功耗**；GPU 溫度、使用率、VRAM、功耗、時脈、風扇；RAM；每隻硬碟剩幾多、讀寫速度；網速；電池；開機幾耐；最食資源嘅程式；仲有**全部感應器**（溫度、風扇轉速、功耗、電壓、時脈） |
 | 📉 即時曲線圖 | CPU 同 GPU 最近 5 分鐘嘅溫度、使用率、功耗曲線，喺即時資訊頁同主頁都睇到 |
@@ -181,7 +181,7 @@ pyinstaller --onefile --windowed --name BaronHub --collect-data customtkinter --
 | `baron_hub/sensors.py` | 即時資訊頁同曲線圖數據：psutil、nvidia-smi |
 | `baron_hub/hwlib.py` | 內置感應器（LibreHardwareMonitorLib） |
 | `baron_hub/charts.py` | 即時曲線圖 |
-| `baron_hub/i18n.py` | 所有文字（繁中、English；简中由 `tools/make_hans.py` 用 OpenCC 轉出 `i18n_hans.py`） |
+| `baron_hub/i18n.py` | 所有文字（繁中、English；简中（普通話用字）由 `tools/make_hans.py` 用 OpenCC 加用字表轉出 `i18n_hans.py`） |
 | `baron_hub/theme.py`、`icons.py` | 淺色／深色配色、logo 同 icon（用 Pillow 畫，唔使圖檔） |
 | `baron_hub/startup.py` | 開機項目同延遲啟動 |
 | `baron_hub/winapi.py` | Windows API（電源模式、刷新率、回收筒） |
