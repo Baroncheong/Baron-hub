@@ -5,6 +5,8 @@ on:
     branches: [main]
     tags: ["v*", "V*"]
   pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -13,6 +15,10 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      # A Release made on GitHub, or a pushed tag like V1.0
+      TAG: ${{ github.event.release.tag_name || github.ref_name }}
+      IS_RELEASE: ${{ github.event_name == 'release' || startsWith(github.ref, 'refs/tags/') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -39,19 +45,20 @@ jobs:
           name: BaronHub-exe
           path: dist/BaronHub.exe
       - name: Package release zip (on version tags)
-        if: startsWith(github.ref, 'refs/tags/')
+        if: env.IS_RELEASE == 'true'
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}"
+          $tag = $env:TAG
           New-Item -ItemType Directory -Force release | Out-Null
           Copy-Item dist\BaronHub.exe, examples\baron-hub.settings.example.json, README.md, LICENSE release\
           Compress-Archive -Path release\* -DestinationPath "BaronHub-$tag.zip"
           if (Test-Path "release-notes\$tag.md") { Copy-Item "release-notes\$tag.md" notes.md }
           else { "Baron Hub $tag" | Set-Content notes.md }
       - name: Release (on version tags)
-        if: startsWith(github.ref, 'refs/tags/')
+        if: env.IS_RELEASE == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          name: ${{ github.ref_name }}
+          tag_name: ${{ env.TAG }}
+          name: ${{ env.TAG }}
           body_path: notes.md
-          files: BaronHub-${{ github.ref_name }}.zip
+          files: BaronHub-${{ env.TAG }}.zip

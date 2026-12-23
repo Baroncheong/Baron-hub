@@ -58,7 +58,7 @@ uv venv; uv pip install -r requirements-dev.txt
 .venv\Scripts\pythonw -m baron_hub
 ```
 
-Every push builds `BaronHub.exe` with GitHub Actions; pushing a tag such as `V1.1` publishes a Release with `BaronHub-V1.1.zip` and the notes in `release-notes/V1.1.md`.
+Every push builds `BaronHub.exe` with GitHub Actions; publishing a GitHub Release (or pushing a tag) such as `V1.1` builds and attaches `BaronHub-V1.1.zip` and the notes in `release-notes/V1.1.md`.
 
 ---
 
@@ -166,7 +166,7 @@ pytest -q
 pyinstaller --onefile --windowed --name BaronHub --collect-data customtkinter --hidden-import pystray._win32 run_baron_hub.py
 ```
 
-每次 push 都會用 GitHub Actions build `BaronHub.exe`。推一個 tag（例如 `V1.1`）會自動出 Release，附 `BaronHub-V1.1.zip`，說明用 `release-notes/V1.1.md`。
+每次 push 都會用 GitHub Actions build `BaronHub.exe`。喺 GitHub 出一個 Release（或者推一個 tag，例如 `V1.1`）會自動 build，附 `BaronHub-V1.1.zip`，說明用 `release-notes/V1.1.md`。
 
 | 檔案 | 內容 |
 |---|---|
