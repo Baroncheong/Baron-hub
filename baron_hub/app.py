@@ -1335,8 +1335,11 @@ def main(argv: list[str] | None = None) -> int:
         try:
             import ctypes
             ctypes.windll.shcore.SetProcessDpiAwareness(2)  # sharp text on high-DPI screens
-            # Our own taskbar group, so Windows shows our icon and not Python's.
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("BaronHub.App")
+            # No explicit AppUserModelID: the exe's own identity keeps the
+            # window grouped with a pinned shortcut and shows the exe's icon.
+            if not getattr(sys, "frozen", False):
+                # Running from source: group apart from python.exe so the logo shows.
+                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("BaronHub.Dev")
         except (AttributeError, OSError):
             pass
     cfg = Config()
