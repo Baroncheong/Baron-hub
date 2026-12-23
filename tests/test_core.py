@@ -86,3 +86,66 @@ def test_human():
 def test_snapshot_runs():
     s = monitor.snapshot(with_gpu=False)
     assert 0 <= s.ram_pct <= 100 and s.c_free_gb > 0
+
+
+# --- shell / setup -------------------------------------------------------
+from pathlib import Path
+
+import pytest
+
+from baron_hub import detect
+
+EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "baron-hub.settings.example.json"
+
+
+def test_shell_has_no_personal_defaults(tmp_path):
+    cfg = Config(tmp_path / "c.json")
+    assert cfg.first_run and cfg["launcher"] == [] and not cfg["setup_done"]
+    assert all(m["close"] == [] for m in cfg["modes"].values())
+    assert not Config(tmp_path / "c.json").first_run
+
+
+def test_import_example_file(tmp_path):
+    cfg = Config(tmp_path / "c.json")
+    cfg.import_file(EXAMPLE)
+    assert cfg["setup_done"] and cfg["launcher"][0]["group"] == "遊戲"
+    assert cfg["modes"]["battery"]["refresh"] == 60
+    assert cfg["modes"]["battery"]["label"] == "慳電模式"  # default kept
+    out = tmp_path / "out.json"
+    cfg.export_file(out)
+    Config(tmp_path / "d.json").import_file(out)
+
+
+@pytest.mark.parametrize("bad", ['[1]', '{"launcher": {}}', '{"launcher": [{"group": "x"}]}',
+                                 '{"launcher": [{"group": "x", "items": [{"name": "a"}]}]}', "{nope"])
+def test_import_rejects_bad_files(tmp_path, bad):
+    f = tmp_path / "bad.json"
+    f.write_text(bad, encoding="utf-8")
+    cfg = Config(tmp_path / "c.json")
+    with pytest.raises(ValueError):
+        cfg.import_file(f)
+    assert cfg["launcher"] == []
+
+
+def test_find_apps_from_start_menu(tmp_path):
+    for name in ["Steam.lnk", "Steam Support Center.url", "Uninstall Steam.lnk", "Discord.lnk",
+                 "WordPad.lnk", "Word.lnk", "Spotify - uninstall.lnk"]:
+        (tmp_path / "Programs" / "x").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "Programs" / "x" / name).write_text("")
+    found = {f.name: f for f in detect.find_apps([tmp_path / "Programs"])}
+    assert set(found) == {"Steam", "Discord", "Word"}
+    assert found["Steam"].target.endswith("Steam.lnk") and found["Steam"].process == "steam.exe"
+
+
+def test_parse_lines_and_build_launcher(tmp_path):
+    urls = detect.parse_lines("Uni | example.ac.uk/portal\nhttps://www.youtube.com/\n\n", "網站")
+    assert [(u.name, u.target) for u in urls] == [("Uni", "https://example.ac.uk/portal"),
+                                                  ("youtube.com", "https://www.youtube.com/")]
+    paths = detect.parse_lines("C:\\Games\\Foo\nNotes | D:\\notes", "我嘅")
+    assert [(p.name, p.target) for p in paths] == [("Foo", "C:\\Games\\Foo"), ("Notes", "D:\\notes")]
+    items = paths + urls + [detect.Found("Steam", "遊戲", "s.lnk", "steam.exe")]
+    groups = [g["group"] for g in detect.build_launcher(items)]
+    assert groups == ["遊戲", "網站", "我嘅"]
+    cfg = Config(tmp_path / "c.json")
+    detect.apply_to_config(cfg, items, close_game_launchers=True)
+    assert cfg["modes"]["study"]["close"] == ["steam.exe"] and cfg["setup_done"]

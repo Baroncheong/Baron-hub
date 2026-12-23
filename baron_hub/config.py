@@ -46,7 +46,7 @@ DEFAULTS: dict[str, Any] = {
             "icon": "📚",
             "power": "balanced",
             "refresh": "max",
-            "close": ["steam.exe", "EpicGamesLauncher.exe"],
+            "close": [],
             "open": [],
         },
         "battery": {
@@ -54,38 +54,14 @@ DEFAULTS: dict[str, Any] = {
             "icon": "🔋",
             "power": "best_efficiency",
             "refresh": 60,
-            "close": ["steam.exe", "EpicGamesLauncher.exe"],
+            "close": [],
             "open": [],
         },
     },
-    # Generic starter buttons. Your own buttons are saved in config.json
-    # under %APPDATA%, never in this repository.
-    "launcher": [
-        {
-            "group": "遊戲",
-            "items": [
-                {"name": "Steam", "target": "steam://open/main"},
-                {"name": "Epic Games", "target": "com.epicgames.launcher://store"},
-            ],
-        },
-        {
-            "group": "網站",
-            "items": [
-                {"name": "Gmail", "target": "https://mail.google.com"},
-                {"name": "YouTube", "target": "https://www.youtube.com"},
-                {"name": "Claude", "target": "https://claude.ai"},
-            ],
-        },
-        {
-            "group": "資料夾同工具",
-            "items": [
-                {"name": "下載", "target": "%USERPROFILE%\\Downloads"},
-                {"name": "文件", "target": "%USERPROFILE%\\Documents"},
-                {"name": "桌面", "target": "%USERPROFILE%\\Desktop"},
-                {"name": "工作管理員", "target": "taskmgr.exe"},
-            ],
-        },
-    ],
+    # Empty on purpose: Baron Hub is a shell. The first-run setup fills it
+    # by auto-detecting apps, or by importing a settings file.
+    "launcher": [],
+    "setup_done": False,
 }
 
 
@@ -110,11 +86,49 @@ def merge(defaults: Any, user: Any) -> Any:
     return copy.deepcopy(user) if user is not None else copy.deepcopy(defaults)
 
 
+def validate(user: Any) -> dict[str, Any]:
+    """Check an imported settings file. Raises ValueError with a readable reason."""
+    if not isinstance(user, dict):
+        raise ValueError("設定檔最外層要係 { … }")
+    launcher = user.get("launcher", [])
+    if not isinstance(launcher, list):
+        raise ValueError("launcher 要係一個 list")
+    for g in launcher:
+        if not isinstance(g, dict) or not isinstance(g.get("group"), str) or not isinstance(g.get("items"), list):
+            raise ValueError("launcher 每組要有 group（名）同 items（list）")
+        for item in g["items"]:
+            if not isinstance(item, dict) or not item.get("name") or not item.get("target"):
+                raise ValueError(f"「{g['group']}」入面每個掣要有 name 同 target")
+    modes = user.get("modes", {})
+    if not isinstance(modes, dict):
+        raise ValueError("modes 要係 { … }")
+    for key, mode in modes.items():
+        if not isinstance(mode, dict):
+            raise ValueError(f"模式 {key} 要係 {{ … }}")
+        if key not in DEFAULTS["modes"] and not mode.get("label"):
+            raise ValueError(f"新模式 {key} 要有 label")
+    return user
+
+
 class Config:
     def __init__(self, path: Path | None = None):
         self.path = path or config_path()
         self.data: dict[str, Any] = copy.deepcopy(DEFAULTS)
+        self.first_run = not self.path.exists()
         self.load()
+
+    def import_file(self, path: Path) -> None:
+        """Replace settings with an imported file (anything it leaves out keeps its default)."""
+        try:
+            user = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(f"讀唔到呢個檔：{exc}") from exc
+        self.data = merge(DEFAULTS, validate(user))
+        self.data["setup_done"] = True
+        self.save()
+
+    def export_file(self, path: Path) -> None:
+        Path(path).write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def load(self) -> None:
         if self.path.exists():

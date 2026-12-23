@@ -2,11 +2,13 @@
 
 多合一 Windows 手提電腦助手，啱 NVIDIA 顯卡嘅打機手提電腦。一個 app 包晒五樣嘢，平時縮埋喺工作列右下角。
 
+Baron Hub 本身係一個**空殼**：入面冇任何人嘅私人網址或者資料夾。第一次開會彈出設定精靈，你可以**匯入設定檔**，或者**自動偵測**你部機嘅程式再自己打幾樣。
+
 | 功能 | 做咩 |
 |---|---|
 | 🎮📚🔋 一鍵模式 | 一撳轉「打機／溫書／慳電」：轉 Windows 電源模式、調所有 mon 嘅刷新率、關同開指定程式 |
 | 🧹 C 盤管家 | 顯示 C 盤剩幾多；清暫存檔、NVIDIA shader 快取、當機記錄、回收筒；搵出最大嘅檔案；剩低過 15 GB 會彈通知 |
-| 🚀 萬能啟動器 | 遊戲、網站、常用資料夾一頁搞掂，可以自己加程式／資料夾／網址（自己加嘅只存喺你部機嘅設定檔，唔會上 GitHub） |
+| 🚀 萬能啟動器 | 遊戲、網站、常用資料夾一頁搞掂；由設定檔或者自動偵測填入，之後仲可以自己加 |
 | 📊 系統浮窗 | 永遠喺最上面嘅細窗：CPU、RAM、GPU 使用率／溫度／功耗、C 盤、電量；可拖、右撳收埋 |
 | ⏱ 開機助手 | 將唔急嘅開機程式改做開機後延遲啟動，令部機快啲用得；隨時還原 |
 
@@ -25,15 +27,55 @@ uv venv; uv pip install -r requirements.txt
 
 第一次開完，喺「設定」開「開機自動啟動」，之後每次開機都會喺背景等住。
 
+## 第一次設定
+
+第一次開 Baron Hub 會彈出設定精靈，有兩個揀法：
+
+1. **📄 匯入設定檔**：揀一個 `.json` 設定檔，即刻用得。可以由另一部機「匯出設定檔」得嚟，或者跟 [`examples/baron-hub.settings.example.json`](examples/baron-hub.settings.example.json) 自己寫。
+2. **🔍 自動偵測**：Baron Hub 會搵：
+   - 開始功能表入面常見嘅程式（Steam、Epic、Battle.net、Discord、Chrome、VS Code、Office、Fusion、MATLAB、Armoury Crate、NVIDIA App 等等）
+   - 你嘅「下載／文件／桌面／相片／影片」資料夾
+   - 每個螢幕嘅解像度同支援嘅刷新率、有冇 NVIDIA 顯卡、有冇電池
+
+   你剔要邊啲，再喺兩個格度打自己嘅網址同資料夾（每行一個，可以寫 `名 | 網址`）。
+
+之後隨時可以喺「設定」頁 **匯入／匯出設定檔** 或者 **重新設定（自動偵測）**。設定存喺 `%APPDATA%\BaronHub\config.json`，只喺你部機，唔會上 GitHub。
+
+### 設定檔格式
+
+```json
+{
+  "launcher": [
+    { "group": "網站", "items": [ { "name": "Gmail", "target": "https://mail.google.com" } ] },
+    { "group": "資料夾", "items": [ { "name": "下載", "target": "%USERPROFILE%\\Downloads" } ] }
+  ],
+  "modes": {
+    "battery": { "power": "best_efficiency", "refresh": 60, "close": ["steam.exe"], "open": [] }
+  }
+}
+```
+
+| 欄位 | 意思 |
+|---|---|
+| `launcher[].group` / `items[].name` | 組名同掣名 |
+| `items[].target` | 網址、程式、捷徑（.lnk）或者資料夾；可以用 `%USERPROFILE%` 之類嘅環境變數 |
+| `modes.<game/study/battery>.power` | `best_performance`、`balanced`、`best_efficiency` |
+| `modes.*.refresh` | `"max"`、`"min"` 或者數字（揀唔高過佢嘅最高刷新率） |
+| `modes.*.close` / `open` | 轉模式時要關嘅程式名（例如 `Discord.exe`）／要開嘅程式或網址 |
+| `low_space_gb` | C 盤剩低過幾多 GB 就彈通知 |
+| `overlay_on_start`、`auto_cool`、`auto_cool_temp_c`、`startup_delay_s` | 浮窗、GPU 過熱自動降效能、延遲啟動秒數 |
+
+設定檔冇寫嘅欄位會用預設值，所以寫幾行都得。
+
 ## 模式預設
 
 | 模式 | 電源模式 | 刷新率 | 自動關閉 |
 |---|---|---|---|
 | 打機 | 最佳效能 | 最高 | 冇 |
-| 溫書 | 平衡 | 最高 | Steam、Epic |
-| 慳電 | 最佳電源效率 | 60 Hz（或最接近） | Steam、Epic |
+| 溫書 | 平衡 | 最高 | 自動偵測時揀咗嘅遊戲平台 |
+| 慳電 | 最佳電源效率 | 60 Hz（或最接近） | 自動偵測時揀咗嘅遊戲平台 |
 
-全部喺 `%APPDATA%\BaronHub\config.json` 改得（設定頁有「打開設定檔」掣）。`refresh` 可以係 `"max"`、`"min"` 或者數字；`close` 係程式名（例如 `"Discord.exe"`）；`open` 係程式路徑或者網址。
+全部可以用設定檔改，或者喺設定頁撳「打開設定檔」直接改。
 
 ## 誠實講明嘅限制
 
@@ -60,4 +102,5 @@ pyinstaller --onefile --windowed --name BaronHub --collect-data customtkinter --
 | `baron_hub/monitor.py` | CPU／RAM／GPU／電量數字 |
 | `baron_hub/startup.py` | 開機項目同延遲啟動 |
 | `baron_hub/winapi.py` | Windows API（電源模式、刷新率、回收筒） |
-| `baron_hub/config.py` | 設定同預設值 |
+| `baron_hub/config.py` | 設定、預設值、匯入／匯出 |
+| `baron_hub/detect.py` | 第一次設定嘅自動偵測 |

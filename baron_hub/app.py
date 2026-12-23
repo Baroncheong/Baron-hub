@@ -13,7 +13,7 @@ from pathlib import Path
 import customtkinter as ctk
 from tkinter import filedialog, messagebox
 
-from baron_hub import __version__, cleaner, modes, monitor, startup, winapi
+from baron_hub import __version__, cleaner, detect, modes, monitor, startup, winapi
 from baron_hub.config import Config
 
 FONT = "Microsoft JhengHei UI" if winapi.IS_WINDOWS else "Noto Sans CJK TC"
@@ -75,6 +75,114 @@ class Overlay(ctk.CTkToplevel):
             lines.append(f"電  {snap.battery_pct:3.0f}% {'⚡' if snap.plugged_in else ''}")
         self.label.configure(text="\n".join(lines))
 
+
+
+# ==========================================================================
+# First-run setup
+# ==========================================================================
+class SetupWizard(ctk.CTkToplevel):
+    """Shown when there are no settings yet: import a settings file, or let
+    Baron Hub detect apps and folders and type in a few extras."""
+
+    def __init__(self, app: "BaronHub"):
+        super().__init__(app)
+        self.app = app
+        self.title("Baron Hub 設定")
+        self.geometry("720x680")
+        self.attributes("-topmost", True)
+        self.after(300, lambda: self.attributes("-topmost", False))
+        self.protocol("WM_DELETE_WINDOW", self.skip)
+        self.body = ctk.CTkScrollableFrame(self, fg_color="transparent")
+        self.body.pack(fill="both", expand=True, padx=16, pady=16)
+        self.welcome()
+
+    def clear(self):
+        for w in self.body.winfo_children():
+            w.destroy()
+
+    def welcome(self):
+        self.clear()
+        ctk.CTkLabel(self.body, text="歡迎使用 Baron Hub", font=font(24, "bold")).pack(anchor="w", pady=(0, 6))
+        ctk.CTkLabel(self.body, font=font(14), justify="left", anchor="w", wraplength=640, text=(
+            "Baron Hub 本身係一個空殼，要先設定好啟動器同模式先用得。揀一個方法：")).pack(fill="x", pady=(0, 16))
+        ctk.CTkButton(self.body, text="📄  匯入設定檔（.json）", font=font(16, "bold"), height=56, fg_color=ACCENT,
+                      command=self.import_file).pack(fill="x", pady=6)
+        ctk.CTkLabel(self.body, text="已經有設定檔（例如由另一部機匯出，或者跟住 README 範例寫）就揀呢個。",
+                     font=font(12), text_color="gray60", anchor="w").pack(fill="x")
+        ctk.CTkButton(self.body, text="🔍  自動偵測，再自己打幾樣", font=font(16, "bold"), height=56,
+                      command=self.detect).pack(fill="x", pady=(18, 6))
+        ctk.CTkLabel(self.body, text="自動搵你部機裝咗嘅常見程式同資料夾，你剔要邊啲，再加自己嘅網址。",
+                     font=font(12), text_color="gray60", anchor="w").pack(fill="x")
+        ctk.CTkButton(self.body, text="遲啲先", font=font(13), fg_color="transparent", border_width=1,
+                      command=self.skip).pack(anchor="e", pady=(24, 0))
+
+    def import_file(self):
+        path = filedialog.askopenfilename(parent=self, title="揀設定檔", filetypes=[("JSON", "*.json"), ("全部", "*.*")])
+        if not path:
+            return
+        try:
+            self.app.cfg.import_file(Path(path))
+        except ValueError as exc:
+            messagebox.showerror("設定檔有問題", str(exc), parent=self)
+            return
+        self.finish("已匯入設定檔 ✓")
+
+    def detect(self):
+        self.clear()
+        ctk.CTkLabel(self.body, text="偵測結果", font=font(22, "bold")).pack(anchor="w")
+        hw = ctk.CTkFrame(self.body, corner_radius=10)
+        hw.pack(fill="x", pady=8)
+        for line in detect.describe_hardware():
+            ctk.CTkLabel(hw, text=line, font=font(13), anchor="w").pack(fill="x", padx=12, pady=2)
+
+        found = detect.find_apps() + detect.find_folders()
+        self.choices: list[tuple[ctk.BooleanVar, detect.Found]] = []
+        box = ctk.CTkFrame(self.body, corner_radius=10)
+        box.pack(fill="x", pady=8)
+        ctk.CTkLabel(box, text="剔要放入啟動器嘅", font=font(15, "bold"), anchor="w").pack(fill="x", padx=12, pady=(8, 2))
+        if not found:
+            ctk.CTkLabel(box, text="（冇搵到常見程式，可以喺下面自己加）", font=font(13), text_color="gray60").pack(anchor="w", padx=12)
+        for f in found:
+            var = ctk.BooleanVar(value=True)
+            ctk.CTkCheckBox(box, text=f"{f.name}　·　{f.group}", variable=var, font=font(13)).pack(anchor="w", padx=12, pady=2)
+            self.choices.append((var, f))
+        self.close_var = ctk.BooleanVar(value=any(f.process for f in found))
+        ctk.CTkCheckBox(box, text="溫書／慳電模式自動關閉遊戲平台（Steam、Epic 等）", variable=self.close_var,
+                        font=font(13)).pack(anchor="w", padx=12, pady=(8, 10))
+
+        extra = ctk.CTkFrame(self.body, corner_radius=10)
+        extra.pack(fill="x", pady=8)
+        ctk.CTkLabel(extra, text="自己加網址（每行一個，可以寫「名 | 網址」）", font=font(15, "bold"), anchor="w").pack(fill="x", padx=12, pady=(8, 2))
+        self.urls = ctk.CTkTextbox(extra, height=90, font=font(13))
+        self.urls.insert("1.0", "")
+        self.urls.pack(fill="x", padx=12)
+        ctk.CTkLabel(extra, text="自己加資料夾或者程式（每行一個路徑，可以寫「名 | 路徑」）", font=font(15, "bold"),
+                     anchor="w").pack(fill="x", padx=12, pady=(10, 2))
+        self.paths = ctk.CTkTextbox(extra, height=70, font=font(13))
+        self.paths.pack(fill="x", padx=12, pady=(0, 12))
+
+        row = ctk.CTkFrame(self.body, fg_color="transparent")
+        row.pack(fill="x", pady=10)
+        ctk.CTkButton(row, text="返回", font=font(14), fg_color="transparent", border_width=1,
+                      command=self.welcome).pack(side="left")
+        ctk.CTkButton(row, text="完成", font=font(15, "bold"), fg_color=ACCENT, command=self.save_detected).pack(side="right")
+
+    def save_detected(self):
+        items = [f for var, f in self.choices if var.get()]
+        items += detect.parse_lines(self.urls.get("1.0", "end"), "網站")
+        items += detect.parse_lines(self.paths.get("1.0", "end"), "我嘅")
+        detect.apply_to_config(self.app.cfg, items, self.close_var.get())
+        self.finish(f"設定好喇 ✓ 啟動器有 {len(items)} 個掣")
+
+    def skip(self):
+        self.app.cfg["setup_done"] = True
+        self.destroy()
+
+    def finish(self, text: str):
+        self.destroy()
+        self.app.refresh_pages()
+        self.app.show_page("launcher")
+        self.app.notify(text)
 
 # ==========================================================================
 # Pages
@@ -284,6 +392,12 @@ class LauncherPage(Page):
     def render(self):
         for w in self.groups.winfo_children():
             w.destroy()
+        if not self.app.cfg["launcher"]:
+            empty = ctk.CTkFrame(self.groups, corner_radius=12)
+            empty.pack(fill="x", padx=6, pady=6)
+            ctk.CTkLabel(empty, text="啟動器仲係空嘅。用上面嘅掣加，或者去「設定」匯入設定檔／重新自動偵測。",
+                         font=font(14), wraplength=600).pack(padx=14, pady=16)
+            return
         for gi, group in enumerate(self.app.cfg["launcher"]):
             card = ctk.CTkFrame(self.groups, corner_radius=12)
             card.pack(fill="x", padx=6, pady=6)
@@ -445,6 +559,12 @@ class SettingsPage(Page):
         )).pack(fill="x", padx=14)
         row = ctk.CTkFrame(adv, fg_color="transparent")
         row.pack(fill="x", padx=10, pady=10)
+        ctk.CTkButton(row, text="匯入設定檔", font=font(14), command=self.import_file).pack(side="left", padx=4)
+        ctk.CTkButton(row, text="匯出設定檔", font=font(14), command=self.export_file).pack(side="left", padx=4)
+        ctk.CTkButton(row, text="重新設定（自動偵測）", font=font(14),
+                      command=lambda: SetupWizard(app)).pack(side="left", padx=4)
+        row = ctk.CTkFrame(adv, fg_color="transparent")
+        row.pack(fill="x", padx=10, pady=(0, 10))
         ctk.CTkButton(row, text="打開設定檔", font=font(14),
                       command=lambda: modes.open_target(str(app.cfg.path))).pack(side="left", padx=4)
         ctk.CTkButton(row, text="重新載入", font=font(14), command=app.reload).pack(side="left", padx=4)
@@ -453,6 +573,24 @@ class SettingsPage(Page):
 
     def _set(self, key, value):
         self.app.cfg[key] = value
+
+    def import_file(self):
+        path = filedialog.askopenfilename(title="揀設定檔", filetypes=[("JSON", "*.json"), ("全部", "*.*")])
+        if not path:
+            return
+        try:
+            self.app.cfg.import_file(Path(path))
+        except ValueError as exc:
+            messagebox.showerror("設定檔有問題", str(exc))
+            return
+        self.app.refresh_pages()
+        messagebox.showinfo("Baron Hub", "已匯入 ✓ 模式掣同工作列選單要重開 Baron Hub 先更新。")
+
+    def export_file(self):
+        path = filedialog.asksaveasfilename(title="匯出設定檔", defaultextension=".json",
+                                            initialfile="baron-hub.settings.json", filetypes=[("JSON", "*.json")])
+        if path:
+            self.app.cfg.export_file(Path(path))
 
     def _set_num(self, key, widget):
         try:
@@ -527,6 +665,8 @@ class BaronHub(ctk.CTk):
         self.after(100, self._drain_jobs)
         if start_hidden:
             self.hide_window()
+        if not start_hidden and (cfg.first_run or not cfg["setup_done"]):
+            self.after(400, lambda: SetupWizard(self))
 
     # -- threading helpers -------------------------------------------------
     def call(self, fn) -> None:
@@ -564,7 +704,11 @@ class BaronHub(ctk.CTk):
 
     def reload(self):
         self.cfg.load()
-        messagebox.showinfo("Baron Hub", "設定已重新載入。模式同啟動器嘅改動要重開 Baron Hub 先完全生效。")
+        self.refresh_pages()
+        messagebox.showinfo("Baron Hub", "設定已重新載入。模式掣同工作列選單要重開 Baron Hub 先更新。")
+
+    def refresh_pages(self):
+        self.pages["launcher"].render()
         self.settings_page.sync()
 
     # -- features -----------------------------------------------------------
