@@ -2,3 +2,5 @@ customtkinter>=5.2,<6
 psutil>=6.0
 pystray>=0.19
 Pillow>=10.0
+# Built-in CPU temperature/power/fans: LibreHardwareMonitorLib through pythonnet (Windows only)
+HardwareMonitor>=1.2; sys_platform == "win32"

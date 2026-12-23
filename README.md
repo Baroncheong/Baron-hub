@@ -15,9 +15,11 @@ Baron Hub ships as an **empty shell**: it holds nobody's personal links or folde
 | 🎮📚🔋 One-click modes | Switch between Game, Study and Battery: sets the Windows power mode, the refresh rate of every display, and closes or opens chosen programs |
 | 🧹 C: drive manager | Shows free space on C:; clears temp files, NVIDIA/DirectX shader cache, crash dumps and the Recycle Bin; finds your biggest files; notifies you when C: drops under 15 GB |
 | 🚀 Launcher | Games, websites and folders on one page, filled from your settings file or auto-detection; add more any time |
-| 📈 Live info | Everything live: per-core CPU load, clock and **CPU temperature**; GPU temperature, load, VRAM, power, clocks and fan; RAM; free space and read/write speed of every drive; network speed; battery; uptime; the busiest programs; plus **every sensor** LibreHardwareMonitor reads (temperatures, fan speeds, power, voltages, clocks) |
+| 📈 Live info | Everything live: per-core CPU load, clock and **CPU temperature**; GPU temperature, load, VRAM, power, clocks and fan; RAM; free space and read/write speed of every drive; network speed; battery; uptime; the busiest programs; plus **every sensor** (temperatures, fan speeds, power, voltages, clocks) |
+| 📉 Live graphs | The last 5 minutes of CPU and GPU temperature, load and power as line charts, on Live info and on Home |
 | 📊 Overlay | A small always-on-top window: CPU (and temperature), RAM, GPU load/temperature/power, C: and battery. Drag it anywhere; right-click to hide |
 | ⏱ Startup helper | Moves programs that don't need to start right away to a delayed start, so Windows is usable sooner. Undo any time |
+| 🌐 Languages and themes | Traditional Chinese, Simplified Chinese and English, picked from your Windows display language; light or dark following Windows. Both can be changed in Settings |
 
 ### Getting started
 
@@ -32,13 +34,12 @@ Your settings stay on your PC in `%APPDATA%\BaronHub\config.json`. **⚙ Setting
 
 ### CPU temperature, fans and power
 
-Windows only lets programs with a kernel driver read these, so Baron Hub reads them from [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases) (free, open source):
+Baron Hub reads these itself with [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), built in. Windows only allows this with a driver, so it needs two things, and the Live info page walks you through both:
 
-1. Download it and run it **as administrator**.
-2. **Options → Remote Web Server → Run** (default `http://127.0.0.1:8085/data.json`; change `lhm_url` in the settings file if you use another port).
-3. To start it with Windows, tick *Start Minimized*, *Minimize To Tray* and *Run On Windows Startup* in Options.
+1. **Run Baron Hub as administrator.** The Live info page has a *Restart as admin* button (Windows asks once). To skip that prompt at every login, turn on *Start with Windows as admin* in Settings: it creates a Windows scheduled task.
+2. **Install the free [PawnIO](https://pawnio.eu/) driver once.** The *Install PawnIO driver* button runs `winget install PawnIO` for you.
 
-Without it, the Live info page shows these steps and everything else still works.
+If LibreHardwareMonitor itself is already running with **Options → Remote Web Server → Run**, Baron Hub also reads from it (`lhm_url` in the settings file). Without either, everything else still works.
 
 ### Notes
 
@@ -73,9 +74,11 @@ Baron Hub 本身係一個**空殼**：入面冇任何人嘅私人網址或者資
 | 🎮📚🔋 一鍵模式 | 一撳轉「打機／溫書／慳電」：轉 Windows 電源模式、調所有 mon 嘅刷新率、關同開指定程式 |
 | 🧹 C 盤管家 | 顯示 C 盤剩幾多；清暫存檔、NVIDIA shader 快取、當機記錄、回收筒；搵出最大嘅檔案；剩低過 15 GB 會彈通知 |
 | 🚀 萬能啟動器 | 遊戲、網站、常用資料夾一頁搞掂；由設定檔或者自動偵測填入，之後仲可以自己加 |
-| 📈 即時資訊 | 成部機嘅 live 數據：CPU 每核使用率、頻率、**CPU 溫度**；GPU 溫度、使用率、VRAM、功耗、時脈、風扇；RAM；每隻硬碟剩幾多、讀寫速度；網速；電池；開機幾耐；最食資源嘅程式；仲有 LibreHardwareMonitor 讀到嘅**全部感應器**（溫度、風扇轉速、功耗、電壓、時脈） |
+| 📈 即時資訊 | 成部機嘅 live 數據：CPU 每核使用率、頻率、**CPU 溫度同功耗**；GPU 溫度、使用率、VRAM、功耗、時脈、風扇；RAM；每隻硬碟剩幾多、讀寫速度；網速；電池；開機幾耐；最食資源嘅程式；仲有**全部感應器**（溫度、風扇轉速、功耗、電壓、時脈） |
+| 📉 即時曲線圖 | CPU 同 GPU 最近 5 分鐘嘅溫度、使用率、功耗曲線，喺即時資訊頁同主頁都睇到 |
 | 📊 系統浮窗 | 永遠喺最上面嘅細窗：CPU（同溫度）、RAM、GPU 使用率／溫度／功耗、C 盤、電量；可拖、右撳收埋 |
 | ⏱ 開機助手 | 將唔急嘅開機程式改做開機後延遲啟動，令部機快啲用得；隨時還原 |
+| 🌐 語言同主題 | 繁體中文、简体中文、English，跟 Windows 顯示語言自動揀；淺色／深色跟 Windows。兩樣都可以喺設定改 |
 
 ### 點用
 
@@ -130,6 +133,8 @@ uv venv; uv pip install -r requirements.txt
 | `low_space_gb` | C 盤剩低過幾多 GB 就彈通知 |
 | `overlay_on_start`、`auto_cool`、`auto_cool_temp_c`、`startup_delay_s` | 浮窗、GPU 過熱自動降效能、延遲啟動秒數 |
 | `lhm_url` | LibreHardwareMonitor 網頁伺服器地址（預設 `http://127.0.0.1:8085/data.json`） |
+| `theme` | `system`（跟 Windows）、`light`、`dark` |
+| `language` | `auto`（跟 Windows）、`zh_Hant`、`zh_Hans`、`en` |
 
 設定檔冇寫嘅欄位會用預設值，所以寫幾行都得。
 
@@ -145,12 +150,11 @@ uv venv; uv pip install -r requirements.txt
 
 ### 誠實講明嘅限制
 
-- **CPU 溫度、風扇、功耗要靠 LibreHardwareMonitor。** Windows 唔畀普通程式直接讀呢啲（要 kernel driver），所以 Baron Hub 讀 [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases)（免費、開源）嘅數據：
-  1. 下載，用「以系統管理員身分執行」開
-  2. **Options → Remote Web Server → Run**（預設 `http://127.0.0.1:8085/data.json`，可以喺設定檔 `lhm_url` 改）
-  3. 想佢開機自動開：Options 剔 *Start Minimized*、*Minimize To Tray*、*Run On Windows Startup*
+- **CPU 溫度、風扇、功耗要管理員權限同 PawnIO 驅動。** Baron Hub 內置 [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) 直接讀，唔使另外開程式，但 Windows 只准有驅動嘅程式讀呢啲，所以：
+  1. **以管理員身份運行**：即時資訊頁有「以管理員身份重開」掣（Windows 會問一次）。想開機唔使每次問，喺設定開「開機以管理員身份啟動」（用 Windows 工作排程器）。
+  2. **裝一次免費嘅 [PawnIO](https://pawnio.eu/) 驅動**：撳「安裝 PawnIO 驅動」，會幫你行 `winget install PawnIO`。
 
-  冇開嘅話，即時資訊頁會顯示呢幾步，其他數據照常顯示。
+  如果你本身開緊 LibreHardwareMonitor 嘅 Remote Web Server，Baron Hub 都會讀佢（設定檔 `lhm_url`）。兩樣都冇嘅話，其他數據照常顯示。
 - **FPS 唔顯示**，因為要 hook 落遊戲。請用 NVIDIA App 嘅 overlay（Alt+R）。GPU 數字靠 `nvidia-smi`，GPU 休眠時顯示「休眠中」。
 - **手提電腦廠商自己嘅效能模式（例如 Armoury Crate）唔會郁。** 佢哋冇公開 API；Baron Hub 改嘅係 Windows 自己嘅電源模式，兩者各自獨立。CPU Turbo Boost 設定完全唔掂。
 - **「Windows 暫存檔」同「Windows Update 快取」要用系統管理員身分開先清到**，否則個 checkbox 係灰色。
@@ -174,7 +178,11 @@ pyinstaller --onefile --windowed --name BaronHub --collect-data customtkinter --
 | `baron_hub/modes.py` | 一鍵模式 |
 | `baron_hub/cleaner.py` | C 盤清理同大檔案搜尋 |
 | `baron_hub/monitor.py` | 主頁同浮窗嘅 CPU／RAM／GPU／電量數字 |
-| `baron_hub/sensors.py` | 即時資訊頁：psutil、nvidia-smi、LibreHardwareMonitor |
+| `baron_hub/sensors.py` | 即時資訊頁同曲線圖數據：psutil、nvidia-smi |
+| `baron_hub/hwlib.py` | 內置感應器（LibreHardwareMonitorLib） |
+| `baron_hub/charts.py` | 即時曲線圖 |
+| `baron_hub/i18n.py` | 所有文字（繁中、English；简中由 `tools/make_hans.py` 用 OpenCC 轉出 `i18n_hans.py`） |
+| `baron_hub/theme.py`、`icons.py` | 淺色／深色配色、logo 同 icon（用 Pillow 畫，唔使圖檔） |
 | `baron_hub/startup.py` | 開機項目同延遲啟動 |
 | `baron_hub/winapi.py` | Windows API（電源模式、刷新率、回收筒） |
 | `baron_hub/config.py` | 設定、預設值、匯入／匯出 |
@@ -183,3 +191,5 @@ pyinstaller --onefile --windowed --name BaronHub --collect-data customtkinter --
 ## License
 
 MIT
+
+Third-party parts bundled in `BaronHub.exe`: [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (MPL-2.0, unmodified), [HardwareMonitor](https://github.com/snip3rnick/PyHardwareMonitor) (BSD-3-Clause), [pythonnet](https://github.com/pythonnet/pythonnet) (MIT), [customtkinter](https://github.com/TomSchimansky/CustomTkinter) (MIT), [psutil](https://github.com/giampaolo/psutil) (BSD-3-Clause), [pystray](https://github.com/moses-palmer/pystray) (LGPL-3.0), [Pillow](https://github.com/python-pillow/Pillow) (MIT-CMU). The PawnIO driver is not bundled; it is installed separately from its own site.

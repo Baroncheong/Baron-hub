@@ -110,7 +110,7 @@ def test_import_example_file(tmp_path):
     cfg.import_file(EXAMPLE)
     assert cfg["setup_done"] and cfg["launcher"][0]["group"] == "遊戲"
     assert cfg["modes"]["battery"]["refresh"] == 60
-    assert cfg["modes"]["battery"]["label"] == "慳電模式"  # default kept
+    assert cfg["modes"]["battery"]["label"] == ""  # default kept (shown in the chosen language)
     out = tmp_path / "out.json"
     cfg.export_file(out)
     Config(tmp_path / "d.json").import_file(out)
@@ -190,4 +190,89 @@ def test_parse_gpu_full():
 
 def test_collector_runs():
     live = sensors.Collector("http://127.0.0.1:9/data.json").collect()
-    assert live.cpu_cores and live.ram[1] > 0 and live.lhm is None and live.uptime
+    assert live.cpu_cores and live.ram[1] > 0 and live.lhm is None and live.uptime_s > 0
+
+
+# --- v1.1: languages, icons, graphs -----------------------------------------
+def test_every_string_has_all_languages():
+    import re
+    from baron_hub import i18n
+    from baron_hub.i18n_hans import HANS
+    assert set(HANS) == set(i18n.STRINGS), "run tools/make_hans.py"
+    for key, (hant, en) in i18n.STRINGS.items():
+        assert hant and en, key
+        assert set(re.findall(r"\{(\w+)\}", hant)) == set(re.findall(r"\{(\w+)\}", en)), key
+
+
+def test_every_key_used_by_the_window_exists():
+    import re
+    from pathlib import Path
+    from baron_hub import i18n
+    src = (Path(__file__).parents[1] / "baron_hub" / "app.py").read_text(encoding="utf-8")
+    used = set(re.findall(r'\bt\("([a-z_]+\.[a-zA-Z_.]+)"', src))
+    assert used and not used - set(i18n.STRINGS)
+
+
+def test_translate_and_switch_language():
+    from baron_hub import i18n
+    try:
+        i18n.set_language("en")
+        assert i18n.t("home.free", gb=12) == "12 GB free"
+        i18n.set_language("zh_Hans")
+        assert i18n.t("mode.battery") == "悭电模式"
+        i18n.set_language("zh_Hant")
+        assert i18n.t("mode.battery") == "慳電模式"
+        assert i18n.t("no.such.key") == "no.such.key"
+    finally:
+        i18n.set_language("zh_Hant")
+
+
+def test_language_from_windows_tag():
+    from baron_hub.winapi import language_from_tag
+    assert language_from_tag("zh-TW") == "zh_Hant"
+    assert language_from_tag("zh-HK") == "zh_Hant"
+    assert language_from_tag("zh-CN") == "zh_Hans"
+    assert language_from_tag("zh-Hans-SG") == "zh_Hans"
+    assert language_from_tag("en-GB") == "en"
+    assert language_from_tag("") == "en"
+
+
+def test_logo_and_icons(tmp_path):
+    from PIL import Image
+    from baron_hub import icons
+    for n in (16, 32, 256):
+        img = icons.logo(n)
+        assert img.size == (n, n) and img.getpixel((n // 2, n // 4))[3] == 255
+    ico = icons.write_ico(tmp_path / "x.ico")
+    assert Image.open(ico).format == "ICO"
+    for name in icons.SHAPES:
+        assert icons.icon(name, 20, "#ff0000").getbbox()
+    assert icons.tile("game", 112, 84, "#7c5cff").size == (112, 84)
+
+
+def test_history_keeps_last_values():
+    from baron_hub import sensors
+    h = sensors.History(5)
+    for i in range(7):
+        live = sensors.Live(cpu_total=i, gpu={"temperature.gpu": str(40 + i), "power.draw": f"{i}.5 W"})
+        live.cpu_temp = 50 + i
+        h.push(live)
+    assert h.series("cpu_load") == [2, 3, 4, 5, 6]
+    assert h.series("gpu_temp")[-1] == 46 and h.series("gpu_power")[-1] == 6.5
+    assert h.series("cpu_power") == [None] * 5
+
+
+def test_cpu_power_from_sensors():
+    from baron_hub import sensors
+    rows = [sensors.Sensor("Intel Core CPU", "Powers", "CPU Package", "35.2 W"),
+            sensors.Sensor("Intel Core CPU", "Powers", "CPU Cores", "20.0 W")]
+    assert sensors.cpu_power(rows) == 35.2
+
+
+def test_old_dark_theme_follows_windows_after_update(tmp_path):
+    import json
+    p = tmp_path / "config.json"
+    p.write_text(json.dumps({"theme": "dark", "setup_done": True}), encoding="utf-8")
+    assert Config(p)["theme"] == "system"
+    p.write_text(json.dumps({"theme": "dark", "language": "en"}), encoding="utf-8")
+    assert Config(p)["theme"] == "dark"  # chosen on purpose in the new version
