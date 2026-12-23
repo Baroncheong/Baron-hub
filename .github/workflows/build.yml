@@ -1,0 +1,64 @@
+name: Build Baron Hub
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*", "V*"]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      # A Release made on GitHub, or a pushed tag like V1.0
+      TAG: ${{ github.event.release.tag_name || github.ref_name }}
+      IS_RELEASE: ${{ github.event_name == 'release' || startsWith(github.ref, 'refs/tags/') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -r requirements-dev.txt
+      - name: Test
+        run: python -m pytest -q
+      - name: Build BaronHub.exe
+        run: >
+          pyinstaller --noconfirm --onefile --windowed --name BaronHub
+          --collect-data customtkinter --hidden-import pystray._win32
+          run_baron_hub.py
+      - name: Smoke test (exe starts and stays up)
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\BaronHub.exe -ArgumentList '--hidden' -PassThru
+          Start-Sleep -Seconds 15
+          if ($p.HasExited) { throw "BaronHub.exe exited early with code $($p.ExitCode)" }
+          Stop-Process -Id $p.Id -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BaronHub-exe
+          path: dist/BaronHub.exe
+      - name: Package release zip (on version tags)
+        if: env.IS_RELEASE == 'true'
+        shell: pwsh
+        run: |
+          $tag = $env:TAG
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item dist\BaronHub.exe, examples\baron-hub.settings.example.json, README.md, LICENSE release\
+          Compress-Archive -Path release\* -DestinationPath "BaronHub-$tag.zip"
+          if (Test-Path "release-notes\$tag.md") { Copy-Item "release-notes\$tag.md" notes.md }
+          else { "Baron Hub $tag" | Set-Content notes.md }
+      - name: Release (on version tags)
+        if: env.IS_RELEASE == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: ${{ env.TAG }}
+          body_path: notes.md
+          files: BaronHub-${{ env.TAG }}.zip

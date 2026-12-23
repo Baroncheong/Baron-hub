@@ -1,0 +1,34 @@
+{
+  "launcher": [
+    {
+      "group": "遊戲",
+      "items": [
+        { "name": "Steam", "target": "steam://open/main" },
+        { "name": "我嘅遊戲資料夾", "target": "D:\\Games" }
+      ]
+    },
+    {
+      "group": "網站",
+      "items": [
+        { "name": "Gmail", "target": "https://mail.google.com" },
+        { "name": "YouTube", "target": "https://www.youtube.com" }
+      ]
+    },
+    {
+      "group": "資料夾",
+      "items": [
+        { "name": "下載", "target": "%USERPROFILE%\\Downloads" }
+      ]
+    }
+  ],
+  "modes": {
+    "game":    { "power": "best_performance", "refresh": "max", "close": [], "open": [] },
+    "study":   { "power": "balanced", "refresh": "max", "close": ["steam.exe"], "open": ["https://mail.google.com"] },
+    "battery": { "power": "best_efficiency", "refresh": 60, "close": ["steam.exe", "Discord.exe"], "open": [] }
+  },
+  "low_space_gb": 15,
+  "overlay_on_start": false,
+  "auto_cool": false,
+  "auto_cool_temp_c": 87,
+  "startup_delay_s": 60
+}

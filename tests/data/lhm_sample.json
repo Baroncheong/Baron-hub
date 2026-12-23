@@ -1,0 +1,12 @@
+{"id": 0, "Text": "Sensor", "Min": "Min", "Value": "Value", "Max": "Max", "Children": [
+ {"id": 1, "Text": "LAPTOP", "Min": "", "Value": "", "Max": "", "Children": [
+  {"id": 2, "Text": "Intel Core CPU", "Min": "", "Value": "", "Max": "", "Children": [
+   {"id": 3, "Text": "Temperatures", "Min": "", "Value": "", "Max": "", "Children": [
+    {"id": 4, "Text": "CPU Core #1", "Min": "40.0 °C", "Value": "61.0 °C", "Max": "88.0 °C", "Children": [], "Type": "Temperature"},
+    {"id": 5, "Text": "CPU Package", "Min": "42.0 °C", "Value": "63.0 °C", "Max": "90.0 °C", "Children": [], "Type": "Temperature"}]},
+   {"id": 6, "Text": "Powers", "Min": "", "Value": "", "Max": "", "Children": [
+    {"id": 7, "Text": "CPU Package", "Min": "5.1 W", "Value": "24.5 W", "Max": "95.0 W", "Children": []}]}]},
+  {"id": 8, "Text": "Mainboard", "Min": "", "Value": "", "Max": "", "Children": [
+   {"id": 9, "Text": "Nuvoton NCT", "Min": "", "Value": "", "Max": "", "Children": [
+    {"id": 10, "Text": "Fans", "Min": "", "Value": "", "Max": "", "Children": [
+     {"id": 11, "Text": "CPU Fan", "Min": "0 RPM", "Value": "3,450 RPM", "Max": "5,100 RPM", "Children": []}]}]}]}]}]}
