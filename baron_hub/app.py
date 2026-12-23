@@ -1083,8 +1083,9 @@ class BaronHub(ctk.CTk):
         its own there otherwise)."""
         try:
             ico = config_dir() / "BaronHub.ico"
-            if not ico.exists():
+            if not getattr(BaronHub, "_ico_written", False):  # once per run, so an update brings the new logo
                 icons.write_ico(ico)
+                BaronHub._ico_written = True
             if winapi.IS_WINDOWS:
                 window.after(250, lambda: window.iconbitmap(str(ico)))
                 window.iconbitmap(str(ico))
