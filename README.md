@@ -1,6 +1,70 @@
-# Baron Hub
+# Baron Hub 多合一手提電腦助手
 
-多合一 Windows 手提電腦助手，啱 NVIDIA 顯卡嘅打機手提電腦。一個 app 包晒五樣嘢，平時縮埋喺工作列右下角。
+[English](#english) | [中文](#中文)
+
+## English
+
+An all-in-one helper for Windows laptops, made for gaming laptops with an NVIDIA GPU. One app with six tools that waits in the tray at the bottom right of the taskbar.
+
+Baron Hub ships as an **empty shell**: it holds nobody's personal links or folders. The first time it opens, a setup window lets you **import a settings file**, or **auto-detect** the apps on your PC and type in a few of your own.
+
+### Features
+
+| Tool | What it does |
+|---|---|
+| 🎮📚🔋 One-click modes | Switch between Game, Study and Battery: sets the Windows power mode, the refresh rate of every display, and closes or opens chosen programs |
+| 🧹 C: drive manager | Shows free space on C:; clears temp files, NVIDIA/DirectX shader cache, crash dumps and the Recycle Bin; finds your biggest files; notifies you when C: drops under 15 GB |
+| 🚀 Launcher | Games, websites and folders on one page, filled from your settings file or auto-detection; add more any time |
+| 📈 Live info | Everything live: per-core CPU load, clock and **CPU temperature**; GPU temperature, load, VRAM, power, clocks and fan; RAM; free space and read/write speed of every drive; network speed; battery; uptime; the busiest programs; plus **every sensor** LibreHardwareMonitor reads (temperatures, fan speeds, power, voltages, clocks) |
+| 📊 Overlay | A small always-on-top window: CPU (and temperature), RAM, GPU load/temperature/power, C: and battery. Drag it anywhere; right-click to hide |
+| ⏱ Startup helper | Moves programs that don't need to start right away to a delayed start, so Windows is usable sooner. Undo any time |
+
+### Getting started
+
+1. Download `BaronHub-V1.0.zip` (or the newest version) from [Releases](https://github.com/Baroncheong/Baron-hub/releases/latest) and unzip it anywhere.
+2. Run `BaronHub.exe`. Nothing to install. If SmartScreen says "unknown publisher", click **More info → Run anyway** (the exe isn't code-signed).
+3. In the setup window, pick one:
+   - **📄 Import settings file**: choose a `.json` file. Export one from another PC, or write your own from [`examples/baron-hub.settings.example.json`](examples/baron-hub.settings.example.json).
+   - **🔍 Auto-detect**: finds well-known apps in the Start menu (Steam, Epic, Battle.net, Discord, Chrome, VS Code, Office, Fusion, MATLAB, Armoury Crate, NVIDIA App and more), your Downloads/Documents/Desktop/Pictures/Videos folders, each display's resolution and refresh rates, the NVIDIA GPU and the battery. Tick what you want and type extra websites and folders, one per line (`name | address` works too).
+4. Optional: in **⚙ Settings**, turn on **Start Baron Hub with Windows**.
+
+Your settings stay on your PC in `%APPDATA%\BaronHub\config.json`. **⚙ Settings** can import, export or re-run auto-detection. Any field a settings file leaves out keeps its default, so a few lines are enough. The format is described in the Chinese section below and in the example file.
+
+### CPU temperature, fans and power
+
+Windows only lets programs with a kernel driver read these, so Baron Hub reads them from [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases) (free, open source):
+
+1. Download it and run it **as administrator**.
+2. **Options → Remote Web Server → Run** (default `http://127.0.0.1:8085/data.json`; change `lhm_url` in the settings file if you use another port).
+3. To start it with Windows, tick *Start Minimized*, *Minimize To Tray* and *Run On Windows Startup* in Options.
+
+Without it, the Live info page shows these steps and everything else still works.
+
+### Notes
+
+- FPS isn't shown (it needs hooks into the game). Use the NVIDIA App overlay (Alt+R).
+- Vendor performance modes such as Armoury Crate are not changed; Baron Hub sets the Windows power mode, which is separate. CPU Turbo Boost settings are never touched.
+- Clearing Windows temp files and the Windows Update cache needs Baron Hub to run as administrator.
+- Files changed in the last hour are never cleaned.
+- The startup helper only changes your own account's startup items (HKCU Run key and Startup folder).
+
+### Building from source
+
+```powershell
+git clone https://github.com/Baroncheong/Baron-hub
+cd Baron-hub
+uv venv; uv pip install -r requirements-dev.txt
+.venv\Scripts\python -m pytest -q
+.venv\Scripts\pythonw -m baron_hub
+```
+
+Every push builds `BaronHub.exe` with GitHub Actions; pushing a tag such as `V1.1` publishes a Release with `BaronHub-V1.1.zip` and the notes in `release-notes/V1.1.md`.
+
+---
+
+## 中文
+
+多合一 Windows 手提電腦助手，啱 NVIDIA 顯卡嘅打機手提電腦。一個 app 包晒六樣嘢，平時縮埋喺工作列右下角。
 
 Baron Hub 本身係一個**空殼**：入面冇任何人嘅私人網址或者資料夾。第一次開會彈出設定精靈，你可以**匯入設定檔**，或者**自動偵測**你部機嘅程式再自己打幾樣。
 
@@ -13,9 +77,9 @@ Baron Hub 本身係一個**空殼**：入面冇任何人嘅私人網址或者資
 | 📊 系統浮窗 | 永遠喺最上面嘅細窗：CPU（同溫度）、RAM、GPU 使用率／溫度／功耗、C 盤、電量；可拖、右撳收埋 |
 | ⏱ 開機助手 | 將唔急嘅開機程式改做開機後延遲啟動，令部機快啲用得；隨時還原 |
 
-## 點用
+### 點用
 
-**最簡單：** 去 repo 嘅 **Actions → Build Baron Hub → 最新一次 → Artifacts**，下載 `BaronHub-exe`，解壓後雙擊 `BaronHub.exe`。（打 tag `v0.1.0` 之類會自動出 Release。）
+**最簡單：** 去 [Releases](https://github.com/Baroncheong/Baron-hub/releases/latest) 下載 `BaronHub-V1.0.zip`（或者最新版本），解壓到任何位置，雙擊 `BaronHub.exe`。唔使安裝。更新時直接覆蓋舊嘅 exe，設定會保留（存喺 `%APPDATA%\BaronHub`）。
 
 **用 source 跑：**
 
@@ -28,7 +92,7 @@ uv venv; uv pip install -r requirements.txt
 
 第一次開完，喺「設定」開「開機自動啟動」，之後每次開機都會喺背景等住。
 
-## 第一次設定
+### 第一次設定
 
 第一次開 Baron Hub 會彈出設定精靈，有兩個揀法：
 
@@ -42,7 +106,7 @@ uv venv; uv pip install -r requirements.txt
 
 之後隨時可以喺「設定」頁 **匯入／匯出設定檔** 或者 **重新設定（自動偵測）**。設定存喺 `%APPDATA%\BaronHub\config.json`，只喺你部機，唔會上 GitHub。
 
-### 設定檔格式
+#### 設定檔格式
 
 ```json
 {
@@ -69,7 +133,7 @@ uv venv; uv pip install -r requirements.txt
 
 設定檔冇寫嘅欄位會用預設值，所以寫幾行都得。
 
-## 模式預設
+### 模式預設
 
 | 模式 | 電源模式 | 刷新率 | 自動關閉 |
 |---|---|---|---|
@@ -79,7 +143,7 @@ uv venv; uv pip install -r requirements.txt
 
 全部可以用設定檔改，或者喺設定頁撳「打開設定檔」直接改。
 
-## 誠實講明嘅限制
+### 誠實講明嘅限制
 
 - **CPU 溫度、風扇、功耗要靠 LibreHardwareMonitor。** Windows 唔畀普通程式直接讀呢啲（要 kernel driver），所以 Baron Hub 讀 [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases)（免費、開源）嘅數據：
   1. 下載，用「以系統管理員身分執行」開
@@ -94,13 +158,15 @@ uv venv; uv pip install -r requirements.txt
 - 開機助手只改你自己帳戶嘅開機項目（HKCU Run + Startup 資料夾），全機項目請用工作管理員停用。
 - Windows SmartScreen 可能話「未知發行者」，因為個 exe 冇數碼簽署：撳「其他資訊 → 仍要執行」。
 
-## 開發
+### 開發
 
 ```bash
 pip install -r requirements-dev.txt
 pytest -q
 pyinstaller --onefile --windowed --name BaronHub --collect-data customtkinter --hidden-import pystray._win32 run_baron_hub.py
 ```
+
+每次 push 都會用 GitHub Actions build `BaronHub.exe`。推一個 tag（例如 `V1.1`）會自動出 Release，附 `BaronHub-V1.1.zip`，說明用 `release-notes/V1.1.md`。
 
 | 檔案 | 內容 |
 |---|---|
@@ -113,3 +179,7 @@ pyinstaller --onefile --windowed --name BaronHub --collect-data customtkinter --
 | `baron_hub/winapi.py` | Windows API（電源模式、刷新率、回收筒） |
 | `baron_hub/config.py` | 設定、預設值、匯入／匯出 |
 | `baron_hub/detect.py` | 第一次設定嘅自動偵測 |
+
+## License
+
+MIT
