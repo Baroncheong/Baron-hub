@@ -190,7 +190,13 @@ def test_parse_gpu_full():
 
 def test_collector_runs():
     live = sensors.Collector("http://127.0.0.1:9/data.json").collect()
-    assert live.cpu_cores and live.ram[1] > 0 and live.lhm is None and live.uptime_s > 0
+    assert live.cpu_cores and live.ram[1] > 0 and live.uptime_s > 0
+    # The built-in reader works where the process is admin on Windows (CI
+    # runners are); elsewhere, with no LibreHardwareMonitor server, no sensors.
+    if live.sensor_source == "builtin":
+        assert live.lhm and all(s.hardware and s.value for s in live.lhm)
+    else:
+        assert live.sensor_source is None and live.lhm is None
 
 
 # --- v1.1: languages, icons, graphs -----------------------------------------
