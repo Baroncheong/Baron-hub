@@ -32,6 +32,7 @@ class Snapshot:
     battery_pct: float | None
     plugged_in: bool | None
     gpu: GpuStats
+    drives: list = None  # [(mount, total, used, free)] bytes, every fixed drive
 
 
 def _num(text: str) -> float | None:
@@ -79,4 +80,5 @@ def snapshot(with_gpu: bool = True) -> Snapshot:
         battery_pct=batt.percent if batt else None,
         plugged_in=batt.power_plugged if batt else None,
         gpu=gpu_stats() if with_gpu else GpuStats(),
+        drives=cleaner.drives(),
     )

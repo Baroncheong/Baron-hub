@@ -1,9 +1,8 @@
-"""Everything for the live info page.
+"""Everything for the live info page and its graphs.
 
-Windows doesn't let normal programs read CPU temperature, fan speed or CPU
-power: that needs a kernel driver. Rather than ship one, Baron Hub reads
-them from LibreHardwareMonitor (free, open source) when it is running with
-its "Remote web server" on. Everything else comes from psutil and nvidia-smi.
+CPU temperature, fan speed and CPU power come from LibreHardwareMonitorLib,
+built in (see hwlib.py), or from LibreHardwareMonitor's web server when the
+built-in reader can't run. Everything else comes from psutil and nvidia-smi.
 """
 
 from __future__ import annotations
@@ -13,6 +12,7 @@ import shutil
 import subprocess
 import time
 import urllib.request
+from collections import deque
 from dataclasses import dataclass, field
 
 import psutil
@@ -77,6 +77,23 @@ CPU_WORDS = ("cpu", "intel", "amd", "ryzen", "core")
 PACKAGE_NAMES = ("cpu package", "package", "core (tctl/tdie)", "tctl", "core max", "core average")
 
 
+def cpu_power(sensors: list[Sensor]) -> float | None:
+    powers = [s for s in sensors if s.category.lower().startswith("power")
+              and any(w in s.hardware.lower() for w in CPU_WORDS)]
+    for wanted in ("cpu package", "package"):
+        for s in powers:
+            if s.name.lower() == wanted and s.number() is not None:
+                return s.number()
+    return None
+
+
+def first_number(text: str | None) -> float | None:
+    try:
+        return float(str(text).split()[0].replace("%", ""))
+    except (ValueError, IndexError, TypeError):
+        return None
+
+
 def cpu_temp(sensors: list[Sensor]) -> float | None:
     temps = [s for s in sensors if s.category.lower().startswith("temperature")
              and any(w in s.hardware.lower() for w in CPU_WORDS)]
@@ -131,18 +148,53 @@ class Live:
     disk_write_mb_s: float = 0.0
     net_down_kb_s: float = 0.0
     net_up_kb_s: float = 0.0
-    battery: str = ""
-    uptime: str = ""
+    battery: tuple[float, bool, int | None] | None = None  # %, plugged in, seconds left
+    uptime_s: int = 0
     process_count: int = 0
     top: list[tuple[str, float, float]] = field(default_factory=list)  # name, cpu %, RAM MB
     gpu: dict[str, str] = field(default_factory=dict)
     lhm: list[Sensor] | None = None
+    sensor_source: str | None = None  # "builtin", "lhm" or None
     cpu_temp: float | None = None
+    cpu_power: float | None = None
+
+    @property
+    def gpu_temp(self) -> float | None:
+        return first_number(self.gpu.get("temperature.gpu"))
+
+    @property
+    def gpu_util(self) -> float | None:
+        return first_number(self.gpu.get("utilization.gpu"))
+
+    @property
+    def gpu_power(self) -> float | None:
+        return first_number(self.gpu.get("power.draw"))
+
+
+class History:
+    """The last few minutes of each graphed value, one point per sample."""
+
+    KEYS = ("cpu_temp", "gpu_temp", "cpu_load", "gpu_load", "cpu_power", "gpu_power")
+
+    def __init__(self, length: int = 300):
+        self.length = length
+        self.data = {k: deque([None] * length, maxlen=length) for k in self.KEYS}
+
+    def push(self, live: "Live") -> None:
+        values = {"cpu_temp": live.cpu_temp, "gpu_temp": live.gpu_temp, "cpu_load": live.cpu_total,
+                  "gpu_load": live.gpu_util, "cpu_power": live.cpu_power, "gpu_power": live.gpu_power}
+        for k, v in values.items():
+            self.data[k].append(v)
+
+    def series(self, key: str) -> list[float | None]:
+        return list(self.data[key])
 
 
 class Collector:
     def __init__(self, lhm_url: str = LHM_URL):
         self.lhm_url = lhm_url
+        from baron_hub.hwlib import HardwareLib
+        self.hwlib = HardwareLib()
         self._t = time.monotonic()
         self._disk = psutil.disk_io_counters()
         self._net = psutil.net_io_counters()
@@ -184,13 +236,36 @@ class Collector:
         self._procs = alive
         return sorted(rows, key=lambda r: (r[1], r[2]), reverse=True)[:n]
 
+    def read_sensors(self, live: Live) -> None:
+        rows = self.hwlib.read()
+        if rows:
+            live.sensor_source = "builtin"
+        else:
+            rows = read_lhm(self.lhm_url, timeout=0.5)
+            live.sensor_source = "lhm" if rows else None
+        live.lhm = rows
+        if rows:
+            live.cpu_temp = cpu_temp(rows)
+            live.cpu_power = cpu_power(rows)
+
+    def quick(self) -> Live:
+        """CPU, RAM, GPU and temperatures only: for the overlay and the
+        home page graphs."""
+        live = Live()
+        live.cpu_total = psutil.cpu_percent()
+        vm = psutil.virtual_memory()
+        live.ram = (vm.used / 1024**3, vm.total / 1024**3, vm.percent)
+        live.gpu = gpu_full()
+        self.read_sensors(live)
+        return live
+
     def collect(self, with_lhm: bool = True) -> Live:
         live = Live()
         live.cpu_cores = psutil.cpu_percent(percpu=True)
         live.cpu_total = sum(live.cpu_cores) / len(live.cpu_cores) if live.cpu_cores else 0
         freq = psutil.cpu_freq()
         live.cpu_mhz = freq.current if freq else None
-        live.cpu_count = f"{psutil.cpu_count(logical=False)} 核 / {psutil.cpu_count()} 線程"
+        live.cpu_count = f"{psutil.cpu_count(logical=False)} / {psutil.cpu_count()}"
         vm, sw = psutil.virtual_memory(), psutil.swap_memory()
         live.ram = (vm.used / 1024**3, vm.total / 1024**3, vm.percent)
         live.swap = (sw.used / 1024**3, sw.percent)
@@ -207,18 +282,13 @@ class Collector:
         live.disk_read_mb_s, live.disk_write_mb_s, live.net_down_kb_s, live.net_up_kb_s = self._rates()
         batt = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
         if batt:
-            if batt.power_plugged:
-                live.battery = f"{batt.percent:.0f}%，插住電"
-            elif batt.secsleft not in (psutil.POWER_TIME_UNLIMITED, psutil.POWER_TIME_UNKNOWN) and batt.secsleft > 0:
-                live.battery = f"{batt.percent:.0f}%，大約仲用得 {batt.secsleft // 3600} 粒 {batt.secsleft % 3600 // 60} 分"
-            else:
-                live.battery = f"{batt.percent:.0f}%，用緊電池"
-        up = int(time.time() - psutil.boot_time())
-        live.uptime = f"{up // 86400} 日 {up % 86400 // 3600} 粒 {up % 3600 // 60} 分"
+            secs = batt.secsleft
+            live.battery = (batt.percent, bool(batt.power_plugged),
+                            secs if isinstance(secs, int) and secs > 0 and secs < 10**7 else None)
+        live.uptime_s = int(time.time() - psutil.boot_time())
         live.process_count = len(psutil.pids())
         live.top = self._top()
         live.gpu = gpu_full()
         if with_lhm:
-            live.lhm = read_lhm(self.lhm_url)
-            live.cpu_temp = cpu_temp(live.lhm) if live.lhm else None
+            self.read_sensors(live)
         return live

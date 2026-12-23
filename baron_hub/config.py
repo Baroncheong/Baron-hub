@@ -13,9 +13,13 @@ from pathlib import Path
 from typing import Any
 
 from baron_hub import APP_NAME
+from baron_hub.i18n import t
 
 DEFAULTS: dict[str, Any] = {
-    "theme": "dark",
+    # "system" follows Windows; or "light" / "dark".
+    "theme": "system",
+    # "auto" follows the Windows display language; or "zh_Hant", "zh_Hans", "en".
+    "language": "auto",
     # C: drive warning: tray notification when free space drops below this.
     "low_space_gb": 15,
     # Overlay
@@ -36,7 +40,7 @@ DEFAULTS: dict[str, Any] = {
     "delayed_startup": [],  # [{"name", "kind": "run"|"folder", "command"}]
     "modes": {
         "game": {
-            "label": "打機模式",
+            "label": "",  # empty = the built-in name in the chosen language
             "icon": "🎮",
             "power": "best_performance",
             "refresh": "max",
@@ -44,7 +48,7 @@ DEFAULTS: dict[str, Any] = {
             "open": [],
         },
         "study": {
-            "label": "溫書模式",
+            "label": "",  # empty = the built-in name in the chosen language
             "icon": "📚",
             "power": "balanced",
             "refresh": "max",
@@ -52,7 +56,7 @@ DEFAULTS: dict[str, Any] = {
             "open": [],
         },
         "battery": {
-            "label": "慳電模式",
+            "label": "",  # empty = the built-in name in the chosen language
             "icon": "🔋",
             "power": "best_efficiency",
             "refresh": 60,
@@ -91,24 +95,24 @@ def merge(defaults: Any, user: Any) -> Any:
 def validate(user: Any) -> dict[str, Any]:
     """Check an imported settings file. Raises ValueError with a readable reason."""
     if not isinstance(user, dict):
-        raise ValueError("設定檔最外層要係 { … }")
+        raise ValueError(t("cfg.not_object"))
     launcher = user.get("launcher", [])
     if not isinstance(launcher, list):
-        raise ValueError("launcher 要係一個 list")
+        raise ValueError(t("cfg.launcher_list"))
     for g in launcher:
         if not isinstance(g, dict) or not isinstance(g.get("group"), str) or not isinstance(g.get("items"), list):
-            raise ValueError("launcher 每組要有 group（名）同 items（list）")
+            raise ValueError(t("cfg.group_shape"))
         for item in g["items"]:
             if not isinstance(item, dict) or not item.get("name") or not item.get("target"):
-                raise ValueError(f"「{g['group']}」入面每個掣要有 name 同 target")
+                raise ValueError(t("cfg.item_shape", group=g["group"]))
     modes = user.get("modes", {})
     if not isinstance(modes, dict):
-        raise ValueError("modes 要係 { … }")
+        raise ValueError(t("cfg.modes_object"))
     for key, mode in modes.items():
         if not isinstance(mode, dict):
-            raise ValueError(f"模式 {key} 要係 {{ … }}")
+            raise ValueError(t("cfg.mode_object", key=key))
         if key not in DEFAULTS["modes"] and not mode.get("label"):
-            raise ValueError(f"新模式 {key} 要有 label")
+            raise ValueError(t("cfg.mode_label", key=key))
     return user
 
 
@@ -124,7 +128,7 @@ class Config:
         try:
             user = json.loads(Path(path).read_text(encoding="utf-8-sig"))
         except (OSError, json.JSONDecodeError) as exc:
-            raise ValueError(f"讀唔到呢個檔：{exc}") from exc
+            raise ValueError(t("cfg.unreadable", error=exc)) from exc
         self.data = merge(DEFAULTS, validate(user))
         self.data["setup_done"] = True
         self.save()
@@ -141,6 +145,10 @@ class Config:
                 self.path.replace(self.path.with_suffix(".broken.json"))
                 user = {}
             self.data = merge(DEFAULTS, user)
+            if "language" not in user and user.get("theme") == "dark":
+                # Settings from v1.0 or earlier, where dark was the only look:
+                # follow Windows now, like a fresh install.
+                self.data["theme"] = "system"
         else:
             self.save()
 

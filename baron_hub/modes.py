@@ -42,13 +42,16 @@ def open_target(target: str) -> None:
         webbrowser.open(target)
 
 
-def apply_mode(mode: dict) -> list[str]:
-    """Apply a mode from config. Returns human-readable log lines."""
-    log: list[str] = []
+def apply_mode(mode: dict) -> list[tuple[str, dict]]:
+    """Apply a mode from config. Returns what happened as (event, details)
+    pairs, which the window turns into text in the user's language:
+    ("power", {mode, ok}), ("refresh", {display, old, new, ok}),
+    ("closed", {apps}), ("opened", {target}), ("open_failed", {target, error})."""
+    log: list[tuple[str, dict]] = []
     power = mode.get("power")
     if power:
         ok = winapi.set_power_mode(power)
-        log.append(f"電源模式 → {POWER_LABELS.get(power, power)}" + ("" if ok else "（失敗）"))
+        log.append(("power", {"mode": power, "ok": ok}))
 
     wanted_hz = mode.get("refresh")
     if wanted_hz:
@@ -56,16 +59,16 @@ def apply_mode(mode: dict) -> list[str]:
             hz = winapi.pick_refresh(disp.supported_hz, wanted_hz)
             if hz and hz != disp.hz:
                 ok = winapi.set_refresh(disp.device, hz)
-                log.append(f"{disp.device} 刷新率 {disp.hz}Hz → {hz}Hz" + ("" if ok else "（失敗）"))
+                log.append(("refresh", {"display": disp.device, "old": disp.hz, "new": hz, "ok": ok}))
 
     closed = close_programs(mode.get("close", []))
     if closed:
-        log.append("已關閉：" + "、".join(closed))
+        log.append(("closed", {"apps": ", ".join(closed)}))
 
     for target in mode.get("open", []):
         try:
             open_target(target)
-            log.append(f"已開啟：{target}")
+            log.append(("opened", {"target": target}))
         except OSError as exc:
-            log.append(f"開唔到 {target}：{exc}")
+            log.append(("open_failed", {"target": target, "error": str(exc)}))
     return log

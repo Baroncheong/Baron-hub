@@ -121,6 +121,24 @@ def disk_usage(drive: str = "C:\\") -> tuple[int, int, int]:
     return u.total, u.used, u.free
 
 
+def drives(min_total: int = 1024**3) -> list[tuple[str, int, int, int]]:
+    """Every fixed drive: (mount, total, used, free) bytes, C: first."""
+    import psutil
+    out = []
+    seen = set()
+    for part in psutil.disk_partitions(all=False):
+        if "cdrom" in part.opts or not part.fstype or part.mountpoint in seen:
+            continue
+        seen.add(part.mountpoint)
+        try:
+            u = shutil.disk_usage(part.mountpoint)
+        except OSError:
+            continue
+        if u.total >= min_total:
+            out.append((part.mountpoint, u.total, u.used, u.free))
+    return sorted(out, key=lambda d: (not d[0].upper().startswith("C"), d[0]))
+
+
 SKIP_DIRS = {"node_modules", ".git", "$Recycle.Bin", "WinSxS", "System Volume Information"}
 
 

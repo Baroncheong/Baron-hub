@@ -135,9 +135,36 @@ def self_command() -> str:
     return f'"{exe}" -m baron_hub --startup'
 
 
+TASK_NAME = "BaronHub"
+
+
+def _schtasks(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["schtasks", *args], capture_output=True, text=True,
+                          creationflags=winapi.CREATE_NO_WINDOW)
+
+
+def admin_task_enabled() -> bool:
+    """Baron Hub starts at login with admin rights through a scheduled task
+    (so there is no UAC prompt every time)."""
+    return winapi.IS_WINDOWS and _schtasks("/query", "/tn", TASK_NAME).returncode == 0
+
+
+def set_admin_task(enabled: bool) -> bool:
+    """Needs Baron Hub to be running as admin. True on success."""
+    if not winapi.IS_WINDOWS:
+        return False
+    if not enabled:
+        return _schtasks("/delete", "/tn", TASK_NAME, "/f").returncode == 0 or not admin_task_enabled()
+    res = _schtasks("/create", "/tn", TASK_NAME, "/tr", self_command(), "/sc", "onlogon",
+                    "/rl", "highest", "/delay", "0000:10", "/f")
+    return res.returncode == 0
+
+
 def autostart_enabled() -> bool:
     if not winapi.IS_WINDOWS:
         return False
+    if admin_task_enabled():
+        return True
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
             winreg.QueryValueEx(key, APP_NAME)

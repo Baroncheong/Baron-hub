@@ -234,3 +234,48 @@ def is_admin() -> bool:
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
     except OSError:
         return False
+
+
+def relaunch_as_admin(args: list[str]) -> bool:
+    """Start Baron Hub again with administrator rights (shows the Windows
+    UAC prompt). True if the new copy started; the caller should then quit."""
+    if not IS_WINDOWS:
+        return False
+    if getattr(sys, "frozen", False):
+        exe, params = sys.executable, args
+    else:
+        exe, params = sys.executable, ["-m", "baron_hub", *args]
+    line = subprocess.list2cmdline(params)
+    try:
+        return ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, line, None, 1) > 32
+    except OSError:
+        return False
+
+
+def system_language() -> str:
+    """'zh_Hant', 'zh_Hans' or 'en', from the Windows display language."""
+    tag = ""
+    if IS_WINDOWS:
+        try:
+            buf = ctypes.create_unicode_buffer(85)
+            if ctypes.windll.kernel32.GetUserDefaultLocaleName(buf, 85):
+                tag = buf.value
+            lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            ui = {0x0404: "zh-TW", 0x0C04: "zh-HK", 0x1404: "zh-MO", 0x0804: "zh-CN", 0x1004: "zh-SG"}.get(lang_id)
+            if ui or not tag.lower().startswith("zh"):
+                tag = ui or ("en" if (lang_id & 0x3FF) != 0x04 else tag)
+        except (AttributeError, OSError):
+            pass
+    else:
+        import locale
+        tag = (locale.getlocale()[0] or "")
+    return language_from_tag(tag)
+
+
+def language_from_tag(tag: str) -> str:
+    t = tag.replace("_", "-").lower()
+    if not t.startswith("zh"):
+        return "en"
+    if any(x in t for x in ("hans", "-cn", "-sg", "-my")):
+        return "zh_Hans"
+    return "zh_Hant"
