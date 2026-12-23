@@ -44,13 +44,15 @@ def logo(size: int) -> Image.Image:
     u = s / 64  # design grid is 64x64
     d.rounded_rectangle((2 * u, 2 * u, 62 * u, 62 * u), radius=15 * u, fill=LOGO_BG)
     small = size <= 20
-    width = max(1, round((9 if small else 6 if size <= 32 else 4) * u))
-    if not small:  # gauge arc, hidden at tiny sizes where it turns to mush
-        box = (12 * u, 20 * u, 52 * u, 60 * u)
+    width = max(1, round((7 if small else 6 if size <= 32 else 4) * u))
+    if True:  # gauge arc (kept at 16 px too, so the title bar icon still reads as a gauge)
+        box = (12 * u, 20 * u, 52 * u, 60 * u) if not small else (9 * u, 17 * u, 55 * u, 63 * u)
         d.arc(box, start=180, end=360, fill=LOGO_ARC, width=width)
+        rad = (box[2] - box[0]) / 2
         for a in (180, 360):  # round caps
-            x = 32 * u + 20 * u * math.cos(math.radians(a))
-            d.ellipse((x - width / 2, 40 * u - width / 2, x + width / 2, 40 * u + width / 2), fill=LOGO_ARC)
+            x = 32 * u + rad * math.cos(math.radians(a))
+            cy0 = (box[1] + box[3]) / 2
+            d.ellipse((x - width / 2, cy0 - width / 2, x + width / 2, cy0 + width / 2), fill=LOGO_ARC)
     cx, cy = 32 * u, 40 * u
     tx, ty = 44 * u, 24 * u
     d.line((cx, cy, tx, ty), fill="white", width=width)

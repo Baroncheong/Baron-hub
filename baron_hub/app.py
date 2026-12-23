@@ -432,6 +432,7 @@ class LivePage(Page):
         self.admin_btn = button(brow, t("live.restart_admin"), lambda: app.restart(admin=True), primary=True)
         self.pawn_btn = button(brow, t("live.install_pawnio"), hwlib.install_pawnio)
         self._banner_state = None
+        self._set_banner(sensors.Live())  # say what's needed before the first reading
 
         charts = card(self, t("live.graphs"), t("live.graphs_sub"))
         self.c_temp = LineChart(charts, t("chart.temp"), "°C", 100, empty_text=t("chart.no_temp"))
@@ -1127,6 +1128,7 @@ class BaronHub(ctk.CTk):
             mark.configure(fg_color="transparent")
             b.configure(fg_color="transparent")
         self.pages[key].pack(fill="both", expand=True, padx=20, pady=12)
+        self.after(50, lambda p=self.pages[key]: p._parent_canvas.yview_moveto(0))  # start at the top
         mark, b = self.nav[key]
         mark.configure(fg_color=T.ACCENT)
         b.configure(fg_color=T.NAV_SEL)
