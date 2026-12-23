@@ -22,6 +22,8 @@ DEFAULTS: dict[str, Any] = {
     "overlay_on_start": False,
     "overlay_alpha": 0.85,
     "overlay_position": [20, 20],
+    # LibreHardwareMonitor web server, for CPU temperature, fans and power.
+    "lhm_url": "http://127.0.0.1:8085/data.json",
     # Auto cool-down: when the GPU stays at or above this temperature for
     # `auto_cool_seconds`, switch Windows to the balanced power mode.
     "auto_cool": False,

@@ -149,3 +149,45 @@ def test_parse_lines_and_build_launcher(tmp_path):
     cfg = Config(tmp_path / "c.json")
     detect.apply_to_config(cfg, items, close_game_launchers=True)
     assert cfg["modes"]["study"]["close"] == ["steam.exe"] and cfg["setup_done"]
+
+
+# --- live sensors --------------------------------------------------------
+from baron_hub import sensors
+
+LHM = json.loads((Path(__file__).parent / "data" / "lhm_sample.json").read_text(encoding="utf-8"))
+
+
+def test_flatten_lhm():
+    items = sensors.flatten_lhm(LHM)
+    assert [(s.hardware, s.category, s.name) for s in items] == [
+        ("Intel Core CPU", "Temperatures", "CPU Core #1"),
+        ("Intel Core CPU", "Temperatures", "CPU Package"),
+        ("Intel Core CPU", "Powers", "CPU Package"),
+        ("Mainboard / Nuvoton NCT", "Fans", "CPU Fan"),
+    ]
+    assert items[1].maximum == "90.0 °C"
+
+
+def test_cpu_temp_prefers_package_and_ignores_power():
+    items = sensors.flatten_lhm(LHM)
+    assert sensors.cpu_temp(items) == 63.0
+    only_cores = [s for s in items if s.name != "CPU Package"]
+    assert sensors.cpu_temp(only_cores) == 61.0
+    assert sensors.cpu_temp([]) is None
+
+
+def test_read_lhm_unreachable_returns_none():
+    assert sensors.read_lhm("http://127.0.0.1:9/data.json", timeout=0.3) is None
+
+
+def test_parse_gpu_full():
+    out = sensors.parse_gpu_full(
+        "NVIDIA GeForce RTX Laptop GPU, 55, 12 %, 600 MiB, 8188 MiB, 20.10 W, 115.00 W, 1200 MHz, 8000 MHz, [N/A], P5\n")
+    assert out["name"].startswith("NVIDIA") and out["utilization.gpu"] == "12 %"
+    assert "fan.speed" not in out and out["pstate"] == "P5"
+    assert sensors.parse_gpu_full("1, 2") == {}
+
+
+def test_collector_runs():
+    live = sensors.Collector("http://127.0.0.1:9/data.json").collect()
+    assert live.cpu_cores and live.ram[1] > 0 and live.lhm is None and live.uptime

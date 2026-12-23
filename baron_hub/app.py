@@ -13,7 +13,7 @@ from pathlib import Path
 import customtkinter as ctk
 from tkinter import filedialog, messagebox
 
-from baron_hub import __version__, cleaner, detect, modes, monitor, startup, winapi
+from baron_hub import __version__, cleaner, detect, modes, monitor, sensors, startup, winapi
 from baron_hub.config import Config
 
 FONT = "Microsoft JhengHei UI" if winapi.IS_WINDOWS else "Noto Sans CJK TC"
@@ -65,9 +65,10 @@ class Overlay(ctk.CTkToplevel):
     def _save_pos(self, _e):
         self.app.cfg["overlay_position"] = [self.winfo_x(), self.winfo_y()]
 
-    def show(self, snap: monitor.Snapshot) -> None:
+    def show(self, snap: monitor.Snapshot, cpu_temp: float | None = None) -> None:
         g = snap.gpu
-        lines = [f"CPU {snap.cpu_pct:4.0f}%   RAM {snap.ram_pct:3.0f}% ({snap.ram_used_gb:.1f}G)"]
+        t = f"  {cpu_temp:.0f}°C" if cpu_temp is not None else ""
+        lines = [f"CPU {snap.cpu_pct:4.0f}%{t}   RAM {snap.ram_pct:3.0f}% ({snap.ram_used_gb:.1f}G)"]
         if g.temp_c is not None:
             lines.append(f"GPU {g.util_pct or 0:4.0f}%   {g.temp_c:.0f}°C  {g.power_w or 0:.0f}W")
         lines.append(f"C:  {snap.c_free_gb:5.1f} GB 剩")
@@ -257,6 +258,162 @@ class HomePage(Page):
         t = s.gpu.temp_c
         put("gpu", f"{t:.0f}°C" if t is not None else "休眠中", (t or 0) / 100, level_colour(t, 75, 85))
         put("disk", f"{s.c_free_gb:.0f} GB 剩", s.c_used_pct / 100, level_colour(s.c_used_pct, 85, 93))
+
+
+class LivePage(Page):
+    title = "即時資訊"
+    LHM_RELEASES = "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases"
+
+    def __init__(self, app):
+        super().__init__(app)
+        mono = ctk.CTkFont(family="Consolas", size=13)
+
+        cpu = self.card("CPU")
+        self.cpu_line = ctk.CTkLabel(cpu, text="…", font=font(15), anchor="w", justify="left")
+        self.cpu_line.pack(fill="x", padx=14)
+        self.cores = ctk.CTkFrame(cpu, fg_color="transparent")
+        self.cores.pack(fill="x", padx=10, pady=(4, 10))
+        self.core_bars: list[tuple[ctk.CTkLabel, ctk.CTkProgressBar]] = []
+
+        gpu = self.card("顯卡 (GPU)")
+        self.gpu_line = ctk.CTkLabel(gpu, text="…", font=font(14), anchor="w", justify="left")
+        self.gpu_line.pack(fill="x", padx=14, pady=(0, 10))
+
+        mem = self.card("記憶體、硬碟、網絡")
+        self.mem_line = ctk.CTkLabel(mem, text="…", font=font(14), anchor="w", justify="left")
+        self.mem_line.pack(fill="x", padx=14)
+        self.disk_box = ctk.CTkFrame(mem, fg_color="transparent")
+        self.disk_box.pack(fill="x", padx=10, pady=(4, 10))
+        self.disk_rows: dict[str, tuple[ctk.CTkLabel, ctk.CTkProgressBar]] = {}
+
+        sysc = self.card("系統")
+        self.sys_line = ctk.CTkLabel(sysc, text="…", font=font(14), anchor="w", justify="left")
+        self.sys_line.pack(fill="x", padx=14, pady=(0, 10))
+
+        top = self.card("最食資源嘅程式")
+        self.top_text = ctk.CTkLabel(top, text="…", font=mono, anchor="w", justify="left")
+        self.top_text.pack(fill="x", padx=14, pady=(0, 10))
+
+        lhm = self.card("全部感應器（溫度、風扇、功耗、時脈）")
+        self.lhm_hint = ctk.CTkFrame(lhm, fg_color="transparent")
+        ctk.CTkLabel(self.lhm_hint, font=font(13), justify="left", anchor="w", wraplength=660, text=(
+            "Windows 唔畀普通程式讀 CPU 溫度、風扇同功耗，要靠 LibreHardwareMonitor（免費、開源）：\n"
+            "1. 下載 LibreHardwareMonitor，用「以系統管理員身分執行」開\n"
+            "2. Options → Remote Web Server → Run（預設 port 8085）\n"
+            "3. 想佢開機自動開：Options 剔 Start Minimized、Minimize To Tray、Run On Windows Startup\n"
+            "開咗之後呢度會自動出晒所有數據，CPU 溫度亦會出埋喺上面同浮窗。")).pack(fill="x", padx=4)
+        ctk.CTkButton(self.lhm_hint, text="去下載 LibreHardwareMonitor", font=font(13),
+                      command=lambda: modes.open_target(self.LHM_RELEASES)).pack(anchor="w", padx=4, pady=8)
+        self.lhm_text = ctk.CTkTextbox(lhm, height=320, font=mono, wrap="none")
+        self.lhm_hint.pack(fill="x", padx=10, pady=(0, 10))
+        self._lhm_shown = False
+
+    def _ensure_cores(self, n: int):
+        if len(self.core_bars) == n:
+            return
+        for w in self.cores.winfo_children():
+            w.destroy()
+        self.core_bars = []
+        cols = 4
+        for i in range(n):
+            cell = ctk.CTkFrame(self.cores, fg_color="transparent")
+            cell.grid(row=i // cols, column=i % cols, padx=4, pady=1, sticky="ew")
+            label = ctk.CTkLabel(cell, text="", font=font(11), width=70, anchor="w")
+            label.pack(side="left")
+            bar = ctk.CTkProgressBar(cell, height=6)
+            bar.pack(side="left", fill="x", expand=True)
+            self.core_bars.append((label, bar))
+        for c in range(cols):
+            self.cores.grid_columnconfigure(c, weight=1)
+
+    def update_live(self, live: sensors.Live):
+        temp = f"{live.cpu_temp:.0f}°C" if live.cpu_temp is not None else "溫度：要開 LibreHardwareMonitor（睇下面）"
+        mhz = f"{live.cpu_mhz / 1000:.2f} GHz" if live.cpu_mhz else ""
+        self.cpu_line.configure(text=f"總使用率 {live.cpu_total:.0f}%　{mhz}　{temp}　（{live.cpu_count}）",
+                                text_color=level_colour(live.cpu_temp, 80, 92) if live.cpu_temp else ("gray10", "gray90"))
+        self._ensure_cores(len(live.cpu_cores))
+        for i, ((label, bar), pct) in enumerate(zip(self.core_bars, live.cpu_cores)):
+            label.configure(text=f"#{i:<2} {pct:3.0f}%")
+            bar.set(pct / 100)
+            bar.configure(progress_color=level_colour(pct, 70, 90))
+
+        g = live.gpu
+        if g:
+            parts = [g.get("name", "GPU"),
+                     f"溫度 {g['temperature.gpu']}°C" if "temperature.gpu" in g else "",
+                     f"使用率 {g['utilization.gpu']}" if "utilization.gpu" in g else "",
+                     f"VRAM {g.get('memory.used', '?')} / {g.get('memory.total', '?')}",
+                     f"功耗 {g['power.draw']}" + (f" / 上限 {g['power.limit']}" if "power.limit" in g else "") if "power.draw" in g else "",
+                     f"核心 {g['clocks.gr']}" if "clocks.gr" in g else "",
+                     f"記憶體 {g['clocks.mem']}" if "clocks.mem" in g else "",
+                     f"風扇 {g['fan.speed']}" if "fan.speed" in g else "",
+                     f"狀態 {g['pstate']}（P8 = 慳電，P0 = 全速）" if "pstate" in g else ""]
+            self.gpu_line.configure(text="\n".join(p for p in parts if p))
+        else:
+            self.gpu_line.configure(text="讀唔到 NVIDIA 顯卡（冇 nvidia-smi，或者獨顯休眠中）")
+
+        used, total, pct = live.ram
+        self.mem_line.configure(text=(
+            f"RAM {used:.1f} / {total:.0f} GB（{pct:.0f}%）　虛擬記憶體 {live.swap[0]:.1f} GB\n"
+            f"硬碟 讀 {live.disk_read_mb_s:.1f} MB/s　寫 {live.disk_write_mb_s:.1f} MB/s\n"
+            f"網絡 ↓ {fmt_rate(live.net_down_kb_s)}　↑ {fmt_rate(live.net_up_kb_s)}"))
+        for mount, used_gb, total_gb, dpct in live.disks:
+            if mount not in self.disk_rows:
+                row = ctk.CTkFrame(self.disk_box, fg_color="transparent")
+                row.pack(fill="x", pady=1)
+                label = ctk.CTkLabel(row, text="", font=font(13), width=260, anchor="w")
+                label.pack(side="left")
+                bar = ctk.CTkProgressBar(row, height=8)
+                bar.pack(side="left", fill="x", expand=True, padx=6)
+                self.disk_rows[mount] = (label, bar)
+            label, bar = self.disk_rows[mount]
+            label.configure(text=f"{mount}  {total_gb - used_gb:.0f} GB 剩 / {total_gb:.0f} GB")
+            bar.set(dpct / 100)
+            bar.configure(progress_color=level_colour(dpct, 85, 93))
+
+        self.sys_line.configure(text=(
+            (f"電池 {live.battery}\n" if live.battery else "") +
+            f"開咗機 {live.uptime}　程式數目 {live.process_count}　"
+            f"電源模式 {modes.POWER_LABELS.get(winapi.get_power_mode() or '', '–')}"))
+
+        self.top_text.configure(text="\n".join(
+            f"{name[:28]:<28} CPU {cpu:5.1f}%   RAM {ram:7.0f} MB" for name, cpu, ram in live.top) or "–")
+
+        if live.lhm:
+            if not self._lhm_shown:
+                self.lhm_hint.pack_forget()
+                self.lhm_text.pack(fill="x", padx=10, pady=(0, 10))
+                self._lhm_shown = True
+            self.lhm_text.configure(state="normal")
+            self.lhm_text.delete("1.0", "end")
+            self.lhm_text.insert("1.0", format_lhm(live.lhm))
+            self.lhm_text.configure(state="disabled")
+        elif self._lhm_shown:
+            self.lhm_text.pack_forget()
+            self.lhm_hint.pack(fill="x", padx=10, pady=(0, 10))
+            self._lhm_shown = False
+
+
+def fmt_rate(kb_s: float) -> str:
+    return f"{kb_s / 1024:.1f} MB/s" if kb_s >= 1024 else f"{kb_s:.0f} KB/s"
+
+
+LHM_CATEGORY_ORDER = ["Temperatures", "Fans", "Powers", "Clocks", "Voltages", "Load", "Data", "Throughput"]
+
+
+def format_lhm(items: list[sensors.Sensor]) -> str:
+    lines: list[str] = []
+    by_hw: dict[str, list[sensors.Sensor]] = {}
+    for s in items:
+        by_hw.setdefault(s.hardware, []).append(s)
+    for hw, rows in by_hw.items():
+        lines.append(f"■ {hw}")
+        rank = {c: i for i, c in enumerate(LHM_CATEGORY_ORDER)}
+        for s in sorted(rows, key=lambda r: rank.get(r.category, 99)):
+            extra = f"   (最低 {s.minimum} / 最高 {s.maximum})" if s.maximum else ""
+            lines.append(f"   {s.category[:12]:<12} {s.name[:30]:<30} {s.value:>12}{extra}")
+        lines.append("")
+    return "\n".join(lines)
 
 
 class CleanerPage(Page):
@@ -637,13 +794,14 @@ class BaronHub(ctk.CTk):
         self.settings_page = SettingsPage(self)
         self.pages: dict[str, Page] = {
             "home": self.home,
+            "live": LivePage(self),
             "cleaner": CleanerPage(self),
             "launcher": LauncherPage(self),
             "startup": StartupPage(self),
             "settings": self.settings_page,
         }
         self.nav: dict[str, ctk.CTkButton] = {}
-        for key, label in [("home", "🏠  主頁"), ("cleaner", "🧹  C 盤管家"), ("launcher", "🚀  啟動器"),
+        for key, label in [("home", "🏠  主頁"), ("live", "📈  即時資訊"), ("cleaner", "🧹  C 盤管家"), ("launcher", "🚀  啟動器"),
                            ("startup", "⏱  開機助手"), ("settings", "⚙  設定")]:
             b = ctk.CTkButton(side, text=label, anchor="w", font=font(15), height=40, fg_color="transparent",
                               text_color=("gray10", "gray90"), hover_color=("gray75", "gray25"),
@@ -733,11 +891,20 @@ class BaronHub(ctk.CTk):
     # -- background polling -------------------------------------------------
     def _poll_loop(self):
         monitor.psutil.cpu_percent(interval=None)  # prime the counter
+        collector = sensors.Collector(self.cfg["lhm_url"])
         while not self.stop.is_set():
-            visible = self.overlay is not None or (self.current == "home" and self.shown)
+            live_page = self.current == "live" and self.shown
+            visible = self.overlay is not None or live_page or (self.current == "home" and self.shown)
             snap = monitor.snapshot(with_gpu=visible or self.cfg["auto_cool"])
+            if live_page:
+                live = collector.collect()
+                self.call(lambda l=live: self.pages["live"].update_live(l))
             if self.overlay is not None:
-                self.call(lambda s=snap: self.overlay and self.overlay.show(s))
+                temp = None
+                lhm = sensors.read_lhm(self.cfg["lhm_url"], timeout=0.5)
+                if lhm:
+                    temp = sensors.cpu_temp(lhm)
+                self.call(lambda s=snap, t=temp: self.overlay and self.overlay.show(s, t))
             if self.current == "home":
                 self.call(lambda s=snap: self.home.update_stats(s))
             self._check_alerts(snap)
