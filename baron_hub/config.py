@@ -24,6 +24,8 @@ DEFAULTS: dict[str, Any] = {
     "low_space_gb": 15,
     # Overlay
     "overlay_on_start": False,
+    # What the window's X does: "ask" (first time), "tray" (keep running) or "quit".
+    "close_action": "ask",
     "overlay_alpha": 0.85,
     "overlay_position": [20, 20],
     # LibreHardwareMonitor web server, for CPU temperature, fans and power.

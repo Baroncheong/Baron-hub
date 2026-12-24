@@ -204,6 +204,53 @@ class Overlay(ctk.CTkToplevel):
 # ==========================================================================
 # First-run setup
 # ==========================================================================
+class CloseDialog(TitleBarMixin, ctk.CTkToplevel):
+    """First click on X: keep running in the background, or close fully?"""
+
+    def __init__(self, app: "BaronHub"):
+        super().__init__(app)
+        self.app = app
+        self.title("Baron Hub")
+        self.resizable(False, False)
+        self.configure(fg_color=T.BG)
+        self.transient(app)
+        app.set_window_icon(self)
+        label(self, t("close.question"), 16, weight="bold").pack(anchor="w", padx=20, pady=(18, 10))
+        for key in ("tray", "quit"):
+            row = ctk.CTkFrame(self, fg_color=T.CARD, corner_radius=8, border_width=1, border_color=T.BORDER)
+            row.pack(fill="x", padx=20, pady=4)
+            text = ctk.CTkFrame(row, fg_color="transparent")
+            text.pack(side="left", fill="x", expand=True, padx=14, pady=10)
+            label(text, t(f"close.{key}"), 14, weight="bold").pack(anchor="w")
+            label(text, t(f"close.{key}.sub"), 12, T.SUBTEXT, wraplength=330).pack(anchor="w")
+            button(row, t(f"close.{key}.btn"), lambda k=key: self.pick(k), primary=key == "tray").pack(side="right", padx=14)
+        self.remember = ctk.CTkCheckBox(self, text=t("close.remember"), font=font(12), text_color=T.SUBTEXT,
+                                        fg_color=T.BUTTON, hover_color=T.BUTTON_HOVER)
+        self.remember.select()
+        self.remember.pack(anchor="w", padx=20, pady=(10, 4))
+        label(self, t("close.later"), 11, T.FAINT).pack(anchor="w", padx=20, pady=(0, 16))
+        self.protocol("WM_DELETE_WINDOW", self.destroy)  # closing this box = cancel
+        self.after(50, self._centre)
+        self.grab_set()
+
+    def _centre(self):
+        self.update_idletasks()
+        x = self.app.winfo_rootx() + (self.app.winfo_width() - self.winfo_width()) // 2
+        y = self.app.winfo_rooty() + (self.app.winfo_height() - self.winfo_height()) // 3
+        self.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+
+    def pick(self, key: str):
+        if self.remember.get():
+            self.app.cfg["close_action"] = key
+            self.app.settings_page.sync()
+        self.grab_release()
+        self.destroy()
+        if key == "quit":
+            self.app.quit_app()
+        else:
+            self.app.hide_window()
+
+
 class SetupWizard(TitleBarMixin, ctk.CTkToplevel):
     """Shown when there are no settings yet: import a settings file, or let
     Baron Hub detect apps and folders and type in a few extras."""
@@ -1049,6 +1096,17 @@ class SettingsPage(Page):
         self.overlay_start = switch(c, t("settings.overlay_start"),
                                     lambda: self._set("overlay_on_start", bool(self.overlay_start.get())))
         self.overlay_start.pack(anchor="w", padx=16, pady=6)
+        crow = ctk.CTkFrame(c, fg_color="transparent")
+        crow.pack(fill="x", padx=16, pady=6)
+        label(crow, t("settings.close_action"), 13).pack(side="left")
+        self.close_names = {k: t(f"settings.close.{k}") for k in ("ask", "tray", "quit")}
+        self.close_menu = ctk.CTkSegmentedButton(crow, values=list(self.close_names.values()), font=font(12),
+                                                 selected_color=T.BUTTON, selected_hover_color=T.BUTTON_HOVER,
+                                                 fg_color=T.BORDER, unselected_color=T.PANEL,
+                                                 unselected_hover_color=T.NAV_HOVER, text_color=T.TEXT,
+                                                 command=lambda v: self._set("close_action", next(
+                                                     k for k, n in self.close_names.items() if n == v)))
+        self.close_menu.pack(side="right")
         self.auto_cool = switch(c, t("settings.auto_cool"), lambda: self._set("auto_cool", bool(self.auto_cool.get())))
         self.auto_cool.pack(anchor="w", padx=16, pady=(6, 4))
         arow = ctk.CTkFrame(c, fg_color="transparent")
@@ -1162,6 +1220,7 @@ class SettingsPage(Page):
             self.app.call(put)
         threading.Thread(target=work, daemon=True).start()
         self.theme_menu.set(self.theme_names.get(cfg["theme"], self.theme_names["system"]))
+        self.close_menu.set(self.close_names.get(cfg["close_action"], self.close_names["ask"]))
         self.lang_menu.set(self.lang_names.get(cfg["language"], self.lang_names["auto"]))
         self.admin_state.configure(text=t("settings.is_admin") if winapi.is_admin() else t("settings.not_admin"))
         for key, e in self.entries.items():
@@ -1188,7 +1247,7 @@ class BaronHub(TitleBarMixin, ctk.CTk):
         self.geometry("1060x720")
         self.minsize(860, 560)
         self.set_window_icon(self)
-        self.protocol("WM_DELETE_WINDOW", self.hide_window)  # close = hide to tray
+        self.protocol("WM_DELETE_WINDOW", self.on_close)  # X: keep running in the tray, or quit
         self.shown = True  # read by the polling thread, which must not call Tk
 
         side = ctk.CTkFrame(self, width=236, corner_radius=0, fg_color=T.BG)
@@ -1315,6 +1374,15 @@ class BaronHub(TitleBarMixin, ctk.CTk):
     def hide_window(self):
         self.shown = False
         self.withdraw()
+
+    def on_close(self):
+        action = self.cfg["close_action"]
+        if action == "quit":
+            self.quit_app()
+        elif action == "tray":
+            self.hide_window()
+        else:
+            CloseDialog(self)
 
     def show_window(self):
         self.shown = True
