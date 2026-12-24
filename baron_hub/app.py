@@ -1283,6 +1283,8 @@ class BaronHub(TitleBarMixin, ctk.CTk):
         self.jobs.put(fn)
 
     def _drain_jobs(self):
+        if winapi.show_requested():  # Baron Hub was opened again
+            self.show_window()
         try:
             while True:
                 self.jobs.get_nowait()()
@@ -1317,8 +1319,12 @@ class BaronHub(TitleBarMixin, ctk.CTk):
     def show_window(self):
         self.shown = True
         self.deiconify()
+        if self.state() == "iconic":
+            self.state("normal")
+        self.attributes("-topmost", True)  # Windows only lets a window jump to the front like this
         self.lift()
         self.focus_force()
+        self.after(200, lambda: self.attributes("-topmost", False))
 
     def reload(self):
         self.cfg.load()
@@ -1451,17 +1457,14 @@ class BaronHub(TitleBarMixin, ctk.CTk):
 
 
 def _single_instance(wait_s: float = 0) -> bool:
-    """True if no other Baron Hub is running (Windows named mutex). With
-    wait_s, keep trying while an old copy closes (after a restart)."""
+    """True if no other Baron Hub is running. With wait_s, keep trying while
+    an old copy closes (after a restart)."""
     if not winapi.IS_WINDOWS:
         return True
-    import ctypes
     deadline = time.time() + wait_s
     while True:
-        handle = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\BaronHubSingleton")
-        if ctypes.windll.kernel32.GetLastError() != 183:  # ERROR_ALREADY_EXISTS
+        if winapi.claim_single_instance():
             return True
-        ctypes.windll.kernel32.CloseHandle(handle)
         if time.time() >= deadline:
             return False
         time.sleep(0.5)
@@ -1470,6 +1473,10 @@ def _single_instance(wait_s: float = 0) -> bool:
 def main(argv: list[str] | None = None) -> int:
     argv = argv or []
     if not _single_instance(15 if "--wait" in argv else 0):
+        # Already running (maybe hidden in the tray): bring it to the front.
+        if winapi.IS_WINDOWS and not winapi.ask_running_copy_to_show():
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, t("app.already_running"), "Baron Hub", 0x40)
         return 0
     if winapi.IS_WINDOWS:
         try:

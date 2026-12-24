@@ -2,6 +2,7 @@
 
 HANS = {'alert.low_space': 'C 盘只剩 {gb} GB，打开“硬盘管家”清理一下吧',
  'alert.too_hot': 'GPU {temp}°C 过热，已切回“平衡”电源模式',
+ 'app.already_running': 'Baron Hub 已在运行，位于右下角系统托盘。',
  'app.tagline': '多合一电脑助手',
  'cfg.group_shape': 'launcher 每组需要有 group（名称）和 items（list）',
  'cfg.item_shape': '“{group}”里每个按钮需要有 name 和 target',

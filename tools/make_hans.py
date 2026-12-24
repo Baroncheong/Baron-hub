@@ -97,6 +97,7 @@ OVERRIDES = {
     "launcher.name_prompt": "按钮名称", "launcher.remove_title": "删除",
     "launcher.remove": "从启动器删除“{name}”？（不会删除程序本身）",
     "group.我嘅": "我的", "group.通訊": "通讯", "group.自訂": "自定义", "group.資料夾": "文件夹",
+    "app.already_running": "Baron Hub 已在运行，位于右下角系统托盘。",
     "startup.count.on": "开机即启动", "startup.state.on": "开机启动", "startup.state.delayed": "延迟",
     "startup.optimise_confirm": "以下程序将改为开机后延迟启动（随时可以改回）：\n\n{names}",
     "startup.some_failed": "以下项目无法修改：{names}",

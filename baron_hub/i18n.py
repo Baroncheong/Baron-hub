@@ -170,6 +170,7 @@ STRINGS: dict[str, tuple[str, str]] = {
     "group.我嘅": ("我嘅", "Mine"),
     "group.自訂": ("自訂", "Custom"),
     # startup
+    "app.already_running": ("Baron Hub 已經開緊，喺右下角系統匣度。", "Baron Hub is already running, in the system tray (bottom right)."),
     "startup.count.on": ("一開機就開", "Start at login"),
     "startup.count.delayed": ("延遲開", "Delayed"),
     "startup.count.off": ("停用", "Off"),
