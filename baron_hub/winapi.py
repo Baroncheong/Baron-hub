@@ -279,3 +279,116 @@ def language_from_tag(tag: str) -> str:
     if any(x in t for x in ("hans", "-cn", "-sg", "-my")):
         return "zh_Hans"
     return "zh_Hant"
+
+
+# --- title bar colour (Windows 11) ------------------------------------------
+DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+DWMWA_BORDER_COLOR = 34
+DWMWA_CAPTION_COLOR = 35
+DWMWA_TEXT_COLOR = 36
+
+
+def colorref(hex_colour: str) -> int:
+    """'#rrggbb' -> Windows COLORREF (0x00bbggrr)."""
+    h = hex_colour.lstrip("#")
+    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    return (b << 16) | (g << 8) | r
+
+
+def style_title_bar(window, dark: bool, caption: str, text: str) -> bool:
+    """Paint a Tk window's title bar in the app's own colours, so there is no
+    black (or white) strip above the app. Minimise, maximise, close, dragging
+    and snapping stay Windows' own. Windows 11 only; older Windows ignores it."""
+    if not IS_WINDOWS:
+        return False
+    try:
+        hwnd = ctypes.windll.user32.GetParent(window.winfo_id()) or window.winfo_id()
+        dwm = ctypes.windll.dwmapi
+
+        def put(attr, value):
+            v = ctypes.c_int(value)
+            return dwm.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(v), ctypes.sizeof(v)) == 0
+
+        put(DWMWA_USE_IMMERSIVE_DARK_MODE, 1 if dark else 0)
+        ok = put(DWMWA_CAPTION_COLOR, colorref(caption))
+        put(DWMWA_TEXT_COLOR, colorref(text))
+        put(DWMWA_BORDER_COLOR, colorref(caption))
+        return ok
+    except Exception:
+        return False
+
+
+# --- one copy at a time, and "open again" brings it to the front -----------
+MUTEX_NAME = "Local\\BaronHubSingleton"
+SHOW_EVENT_NAME = "Local\\BaronHubShow"
+# Everyone may use these objects, even when Baron Hub runs as admin and is
+# opened again as a normal user (otherwise Windows denies access).
+_OPEN_SDDL = "D:(A;;GA;;;WD)S:(ML;;NW;;;LW)"
+
+
+class _SA(ctypes.Structure):
+    _fields_ = [("nLength", ctypes.c_ulong), ("lpSecurityDescriptor", ctypes.c_void_p),
+                ("bInheritHandle", ctypes.c_int)]
+
+
+def _kernel32():
+    k = ctypes.windll.kernel32
+    k.CreateMutexW.restype = ctypes.c_void_p
+    k.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+    k.CreateEventW.restype = ctypes.c_void_p
+    k.CreateEventW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_wchar_p]
+    k.OpenEventW.restype = ctypes.c_void_p
+    k.OpenEventW.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_wchar_p]
+    k.SetEvent.argtypes = [ctypes.c_void_p]
+    k.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    k.CloseHandle.argtypes = [ctypes.c_void_p]
+    return k
+
+
+def _open_sa():
+    sd = ctypes.c_void_p()
+    adv = ctypes.windll.advapi32
+    if not adv.ConvertStringSecurityDescriptorToSecurityDescriptorW(_OPEN_SDDL, 1, ctypes.byref(sd), None):
+        return None
+    sa = _SA(ctypes.sizeof(_SA), sd, 0)
+    return sa
+
+
+_held: list = []  # keep handles (and the security descriptor) alive for the app's life
+
+
+def claim_single_instance() -> bool:
+    """True if this is the only Baron Hub. Also creates the "show" signal
+    the running copy listens for."""
+    k = _kernel32()
+    sa = _open_sa()
+    sa_ref = ctypes.byref(sa) if sa else None
+    handle = k.CreateMutexW(sa_ref, False, MUTEX_NAME)
+    err = k.GetLastError()
+    if err == 183 or (not handle and err == 5):  # already exists / exists but owned by an admin copy
+        if handle:
+            k.CloseHandle(handle)
+        return False
+    event = k.CreateEventW(sa_ref, False, False, SHOW_EVENT_NAME)
+    _held.extend([handle, event, sa])
+    return True
+
+
+def ask_running_copy_to_show() -> bool:
+    """Called by a second start: tell the running copy to come to the front."""
+    k = _kernel32()
+    event = k.OpenEventW(0x0002, False, SHOW_EVENT_NAME)  # EVENT_MODIFY_STATE
+    if not event:
+        return False
+    try:
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)  # ASFW_ANY
+        return bool(k.SetEvent(event))
+    finally:
+        k.CloseHandle(event)
+
+
+def show_requested() -> bool:
+    """Polled by the running copy: was it opened again?"""
+    if not IS_WINDOWS or len(_held) < 2 or not _held[1]:
+        return False
+    return _kernel32().WaitForSingleObject(_held[1], 0) == 0

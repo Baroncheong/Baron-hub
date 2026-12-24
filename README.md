@@ -18,7 +18,7 @@ Baron Hub ships as an **empty shell**: it holds nobody's personal links or folde
 | 📈 Live info | Everything live: per-core CPU load, clock and **CPU temperature**; GPU temperature, load, VRAM, power, clocks and fan; RAM; free space and read/write speed of every drive; network speed; battery; uptime; the busiest programs; plus **every sensor** (temperatures, fan speeds, power, voltages, clocks) |
 | 📉 Live graphs | The last 5 minutes of CPU and GPU temperature, load and power as line charts, on Live info and on Home |
 | 📊 Overlay | A small always-on-top window: CPU (and temperature), RAM, GPU load/temperature/power, C: and battery. Drag it anywhere; right-click to hide |
-| ⏱ Startup helper | Moves programs that don't need to start right away to a delayed start, so Windows is usable sooner. Undo any time |
+| ⏱ Startup helper | Every startup app by its real name, with one switch each: at login, delayed or off. Suggestions grouped, one-click optimise that shows the changes first. Undo any time |
 | 🌐 Languages and themes | Traditional Chinese, Simplified Chinese and English, picked from your Windows display language; light or dark following Windows. Both can be changed in Settings |
 
 ### Getting started
@@ -47,7 +47,7 @@ If LibreHardwareMonitor itself is already running with **Options → Remote Web 
 - Vendor performance modes such as Armoury Crate are not changed; Baron Hub sets the Windows power mode, which is separate. CPU Turbo Boost settings are never touched.
 - Clearing Windows temp files and the Windows Update cache needs Baron Hub to run as administrator.
 - Files changed in the last hour are never cleaned.
-- The startup helper only changes your own account's startup items (HKCU Run key and Startup folder).
+- The startup helper can delay your own account's startup items (HKCU Run key and Startup folder). "Off" uses the same switch as Task Manager's Startup tab; all-user items can only be turned off when Baron Hub runs as admin.
 
 ### Building from source
 
@@ -77,7 +77,7 @@ Baron Hub 本身係一個**空殼**：入面冇任何人嘅私人網址或者資
 | 📈 即時資訊 | 成部機嘅 live 數據：CPU 每核使用率、頻率、**CPU 溫度同功耗**；GPU 溫度、使用率、VRAM、功耗、時脈、風扇；RAM；每隻硬碟剩幾多、讀寫速度；網速；電池；開機幾耐；最食資源嘅程式；仲有**全部感應器**（溫度、風扇轉速、功耗、電壓、時脈） |
 | 📉 即時曲線圖 | CPU 同 GPU 最近 5 分鐘嘅溫度、使用率、功耗曲線，喺即時資訊頁同主頁都睇到 |
 | 📊 系統浮窗 | 永遠喺最上面嘅細窗：CPU（同溫度）、RAM、GPU 使用率／溫度／功耗、C 盤、電量；可拖、右撳收埋 |
-| ⏱ 開機助手 | 將唔急嘅開機程式改做開機後延遲啟動，令部機快啲用得；隨時還原 |
+| ⏱ 開機助手 | 每個開機程式顯示真名，一個掣揀「開機開／延遲／停用」；分組建議，一鍵優化會先列出改動；隨時還原 |
 | 🌐 語言同主題 | 繁體中文、简体中文、English，跟 Windows 顯示語言自動揀；淺色／深色跟 Windows。兩樣都可以喺設定改 |
 
 ### 點用
@@ -132,6 +132,7 @@ uv venv; uv pip install -r requirements.txt
 | `modes.*.close` / `open` | 轉模式時要關嘅程式名（例如 `Discord.exe`）／要開嘅程式或網址 |
 | `low_space_gb` | C 盤剩低過幾多 GB 就彈通知 |
 | `overlay_on_start`、`auto_cool`、`auto_cool_temp_c`、`startup_delay_s` | 浮窗、GPU 過熱自動降效能、延遲啟動秒數 |
+| `close_action` | 撳 X 時：`ask`（問）、`tray`（背景運行）、`quit`（完全關閉） |
 | `lhm_url` | LibreHardwareMonitor 網頁伺服器地址（預設 `http://127.0.0.1:8085/data.json`） |
 | `theme` | `system`（跟 Windows）、`light`、`dark` |
 | `language` | `auto`（跟 Windows）、`zh_Hant`、`zh_Hans`、`en` |
@@ -159,7 +160,7 @@ uv venv; uv pip install -r requirements.txt
 - **手提電腦廠商自己嘅效能模式（例如 Armoury Crate）唔會郁。** 佢哋冇公開 API；Baron Hub 改嘅係 Windows 自己嘅電源模式，兩者各自獨立。CPU Turbo Boost 設定完全唔掂。
 - **「Windows 暫存檔」同「Windows Update 快取」要用系統管理員身分開先清到**，否則個 checkbox 係灰色。
 - 清理時一個鐘內改過嘅檔案會保留，避免刪咗運行緊嘅程式要用嘅嘢。
-- 開機助手只改你自己帳戶嘅開機項目（HKCU Run + Startup 資料夾），全機項目請用工作管理員停用。
+- 開機助手可以延遲你自己帳戶嘅開機項目（HKCU Run + Startup 資料夾）。「停用」同工作管理員開機分頁用同一個開關；全機項目要以管理員身份運行先停用到。
 - Windows SmartScreen 可能話「未知發行者」，因為個 exe 冇數碼簽署：撳「其他資訊 → 仍要執行」。
 
 ### 開發
