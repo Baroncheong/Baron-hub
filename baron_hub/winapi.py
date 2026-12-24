@@ -279,3 +279,40 @@ def language_from_tag(tag: str) -> str:
     if any(x in t for x in ("hans", "-cn", "-sg", "-my")):
         return "zh_Hans"
     return "zh_Hant"
+
+
+# --- title bar colour (Windows 11) ------------------------------------------
+DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+DWMWA_BORDER_COLOR = 34
+DWMWA_CAPTION_COLOR = 35
+DWMWA_TEXT_COLOR = 36
+
+
+def colorref(hex_colour: str) -> int:
+    """'#rrggbb' -> Windows COLORREF (0x00bbggrr)."""
+    h = hex_colour.lstrip("#")
+    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    return (b << 16) | (g << 8) | r
+
+
+def style_title_bar(window, dark: bool, caption: str, text: str) -> bool:
+    """Paint a Tk window's title bar in the app's own colours, so there is no
+    black (or white) strip above the app. Minimise, maximise, close, dragging
+    and snapping stay Windows' own. Windows 11 only; older Windows ignores it."""
+    if not IS_WINDOWS:
+        return False
+    try:
+        hwnd = ctypes.windll.user32.GetParent(window.winfo_id()) or window.winfo_id()
+        dwm = ctypes.windll.dwmapi
+
+        def put(attr, value):
+            v = ctypes.c_int(value)
+            return dwm.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(v), ctypes.sizeof(v)) == 0
+
+        put(DWMWA_USE_IMMERSIVE_DARK_MODE, 1 if dark else 0)
+        ok = put(DWMWA_CAPTION_COLOR, colorref(caption))
+        put(DWMWA_TEXT_COLOR, colorref(text))
+        put(DWMWA_BORDER_COLOR, colorref(caption))
+        return ok
+    except Exception:
+        return False

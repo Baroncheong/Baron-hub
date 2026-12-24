@@ -143,6 +143,23 @@ def bar(master, height=6) -> ctk.CTkProgressBar:
 # ==========================================================================
 # Floating overlay
 # ==========================================================================
+def paint_title_bar(window) -> None:
+    """Title bar in the side menu's colour, light or dark (customtkinter
+    leaves it pure black or white)."""
+    dark = ctk.get_appearance_mode() == "Dark"
+    i = 1 if dark else 0
+    winapi.style_title_bar(window, dark, T.BG[i], T.TEXT[i])
+
+
+class TitleBarMixin:
+    """Repaint the title bar whenever the light/dark look changes (also when
+    Windows itself switches), after customtkinter has painted its own."""
+
+    def _set_appearance_mode(self, mode_string):
+        super()._set_appearance_mode(mode_string)
+        self.after(60, lambda: paint_title_bar(self))
+
+
 class Overlay(ctk.CTkToplevel):
     def __init__(self, app: "BaronHub"):
         super().__init__(app)
@@ -187,7 +204,7 @@ class Overlay(ctk.CTkToplevel):
 # ==========================================================================
 # First-run setup
 # ==========================================================================
-class SetupWizard(ctk.CTkToplevel):
+class SetupWizard(TitleBarMixin, ctk.CTkToplevel):
     """Shown when there are no settings yet: import a settings file, or let
     Baron Hub detect apps and folders and type in a few extras."""
 
@@ -655,13 +672,20 @@ class CleanerPage(Page):
         self._measured = False
 
     def on_show(self):
-        drives = cleaner.drives()
+        # Reading the drives can take a moment (a sleeping USB disk): do it
+        # off the window thread so the page appears at once.
+        def work():
+            drives = cleaner.drives()
+            self.app.call(lambda: self._show_drives(drives))
+        threading.Thread(target=work, daemon=True).start()
+        if not self._measured:
+            self.measure()
+
+    def _show_drives(self, drives):
         fill_drive_rows(self.drive_box, self.drive_rows, drives)
         self.where.configure(values=[t("clean.where_home")] + [t("clean.where_drive", drive=d[0]) for d in drives])
         if not self.where.get():
             self.where.set(t("clean.where_home"))
-        if not self._measured:
-            self.measure()
 
     def measure(self):
         self._measured = True
@@ -832,63 +856,162 @@ class LauncherPage(Page):
             self.render()
 
 
+AVATAR_COLOURS = ["#7c5cff", "#2f8cff", "#25b36a", "#ff8a3d", "#e0457b", "#16a9cc", "#e0a21c", "#6a7bff"]
+
+
+class StartupRow(ctk.CTkFrame):
+    """One app: letter badge, name, where it comes from, and a three-way
+    switch: at login / delayed / off."""
+
+    def __init__(self, master, page: "StartupPage", item: startup.StartupItem):
+        super().__init__(master, fg_color="transparent")
+        self.page, self.item = page, item
+        colour = AVATAR_COLOURS[sum(map(ord, item.display)) % len(AVATAR_COLOURS)]
+        badge = ctk.CTkLabel(self, text=(item.display[:1] or "?").upper(), width=34, height=34, corner_radius=8,
+                             fg_color=colour, text_color="#ffffff", font=font(15, "bold"))
+        badge.pack(side="left", padx=(0, 12), pady=4)
+        text = ctk.CTkFrame(self, fg_color="transparent")
+        text.pack(side="left", fill="x", expand=True)
+        label(text, item.display, 14, weight="bold").pack(anchor="w")
+        source = t("startup.src.machine") if item.kind == "run_machine" else t("startup.src.user")
+        label(text, f"{source}  ·  {os.path.basename(item.exe) or item.name}", 11, T.FAINT).pack(anchor="w")
+        self.names = {k: t(f"startup.state.{k}") for k in startup.STATES}
+        values = [self.names["on"], self.names["off"]] if item.kind == "run_machine" else \
+            [self.names[k] for k in startup.STATES]
+        self.switch = ctk.CTkSegmentedButton(self, values=values, font=font(12), height=30,
+                                             selected_color=T.BUTTON, selected_hover_color=T.BUTTON_HOVER,
+                                             fg_color=T.BORDER, unselected_color=T.PANEL,
+                                             unselected_hover_color=T.NAV_HOVER, text_color=T.TEXT,
+                                             command=self._changed)
+        self.switch.set(self.names[item.state])
+        self.switch.pack(side="right")
+
+    def _changed(self, value):
+        state = next(k for k, v in self.names.items() if v == value)
+        if not self.page.change(self.item, state):
+            self.switch.set(self.names[self.item.state])
+
+
 class StartupPage(Page):
     key = "startup"
 
     def __init__(self, app):
         super().__init__(app)
-        self.now_box = card(self, t("startup.now"))
-        self.delayed_box = card(self, t("startup.delayed"))
-        self.lists = []
+        top = card(self)
+        row = ctk.CTkFrame(top, fg_color="transparent")
+        row.pack(fill="x", padx=16, pady=14)
+        self.counts: dict[str, ctk.CTkLabel] = {}
+        for key in startup.STATES:
+            box = ctk.CTkFrame(row, fg_color=T.PANEL, corner_radius=6)
+            box.pack(side="left", padx=(0, 8))
+            n = label(box, "0", 22, weight="bold")
+            n.pack(anchor="w", padx=14, pady=(8, 0))
+            label(box, t(f"startup.count.{key}"), 12, T.SUBTEXT).pack(anchor="w", padx=14, pady=(0, 8))
+            self.counts[key] = n
+        self.optimise_btn = button(row, t("startup.optimise"), self.optimise, primary=True, height=40)
+        self.optimise_btn.pack(side="right")
+        self.warn = ctk.CTkFrame(top, fg_color="transparent", height=1)
+        self.warn.pack(fill="x", padx=16)
+        self.timing = label(top, "", 12, T.FAINT)
+        self.timing.pack(anchor="w", padx=16, pady=(0, 12))
+        self.sections = ctk.CTkFrame(self, fg_color="transparent", height=1)
+        self.sections.pack(fill="x")
+        self.items: list[startup.StartupItem] = []
 
     def on_show(self):
-        for w in self.lists:
-            w.destroy()
-        self.lists = []
-        items = startup.list_items() if winapi.IS_WINDOWS else []
-        for item in items:
-            row = ctk.CTkFrame(self.now_box, fg_color="transparent")
-            row.pack(fill="x", padx=14, pady=2)
-            self.lists.append(row)
-            label(row, item.name, 14).pack(side="left")
-            if item.movable:
-                button(row, t("startup.delay"), lambda it=item: self.delay(it), width=100, height=28).pack(side="right")
-            else:
-                label(row, t("startup.system_item"), 12, T.FAINT).pack(side="right")
-        if not items:
-            row = label(self.now_box, t("startup.none"), 13, T.FAINT)
-            row.pack(anchor="w", padx=16, pady=4)
-            self.lists.append(row)
-        pad = ctk.CTkFrame(self.now_box, height=8, fg_color="transparent")
-        pad.pack()
-        self.lists.append(pad)
-        for entry in self.app.cfg["delayed_startup"]:
-            row = ctk.CTkFrame(self.delayed_box, fg_color="transparent")
-            row.pack(fill="x", padx=14, pady=2)
-            self.lists.append(row)
-            label(row, entry["name"], 14).pack(side="left")
-            button(row, t("startup.restore"), lambda e=entry: self.restore(e), width=80, height=28).pack(side="right")
-        note = label(self.delayed_box, t("startup.timing", delay=self.app.cfg["startup_delay_s"],
-                                         gap=self.app.cfg["startup_gap_s"]), 12, T.FAINT)
-        note.pack(anchor="w", padx=16, pady=(2, 12))
-        self.lists.append(note)
+        if not winapi.IS_WINDOWS:
+            self.render()
+            return
 
-    def delay(self, item):
+        def work():  # registry, shortcuts and program names: off the window thread
+            items = startup.list_items(self.app.cfg)
+            auto = startup.autostart_enabled()
+            self.app.call(lambda: self._loaded(items, auto))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _loaded(self, items, auto):
+        key = [(i.name, i.state) for i in items]
+        if key == getattr(self, "_shown", None):
+            self._autostart = auto
+            self.update_summary()
+            return  # nothing changed: keep the rows as they are
+        self.items, self._autostart, self._shown = items, auto, key
+        self.render()
+
+    def update_summary(self):
+        for key, lab in self.counts.items():
+            lab.configure(text=str(sum(1 for i in self.items if i.state == key)))
+        todo = self._suggested()
+        self.optimise_btn.configure(text=t("startup.optimise_n", n=len(todo)) if todo else t("startup.optimised"),
+                                    state="normal" if todo else "disabled")
+        self.timing.configure(text=t("startup.timing", delay=self.app.cfg["startup_delay_s"],
+                                     gap=self.app.cfg["startup_gap_s"]))
+        for w in self.warn.winfo_children():
+            w.destroy()
+        if any(i.state == "delayed" for i in self.items) and not getattr(self, "_autostart", True):
+            label(self.warn, t("startup.need_autostart"), 12, T.WARN).pack(side="left", pady=(0, 6))
+            button(self.warn, t("startup.turn_on"), self._autostart_on, height=28).pack(side="right", pady=(0, 6))
+        self._shown = [(i.name, i.state) for i in self.items]
+
+    def render(self):
+        for w in self.sections.winfo_children():
+            w.destroy()
+        self.update_summary()
+        if not self.items:
+            c = card(self.sections)
+            label(c, t("startup.none"), 13, T.FAINT).pack(anchor="w", padx=16, pady=14)
+            return
+        for advice in ("delay", "other", "keep"):
+            group = sorted((i for i in self.items if i.advice == advice), key=lambda i: i.display.lower())
+            if not group:
+                continue
+            c = card(self.sections, t(f"startup.group.{advice}"), t(f"startup.group.{advice}.sub"))
+            for item in group:
+                StartupRow(c, self, item).pack(fill="x", padx=16, pady=2)
+            ctk.CTkFrame(c, height=8, fg_color="transparent").pack()
+
+    def _suggested(self) -> list[startup.StartupItem]:
+        return [i for i in self.items if i.advice == "delay" and i.state == "on" and i.movable]
+
+    def change(self, item: startup.StartupItem, state: str) -> bool:
+        if item.kind == "run_machine" and not winapi.is_admin():
+            messagebox.showinfo("Baron Hub", t("startup.machine_admin"))
+            return False
         try:
-            startup.delay_item(item, self.app.cfg)
-            if not startup.autostart_enabled():
-                startup.set_autostart(True)
+            startup.set_state(item, state, self.app.cfg)
         except (OSError, ValueError) as exc:
             messagebox.showerror(t("common.cant"), str(exc))
-        self.on_show()
+            return False
+        self.update_summary()
         self.app.settings_page.sync()
+        return True
 
-    def restore(self, entry):
-        try:
-            startup.restore_item(entry, self.app.cfg)
-        except OSError as exc:
-            messagebox.showerror(t("common.cant"), str(exc))
-        self.on_show()
+    def optimise(self):
+        todo = self._suggested()
+        if not todo:
+            return
+        names = "\n".join("• " + i.display for i in todo)
+        if not messagebox.askyesno(t("startup.optimise"), t("startup.optimise_confirm", names=names)):
+            return
+        failed = []
+        for item in todo:
+            try:
+                startup.set_state(item, "delayed", self.app.cfg)
+            except (OSError, ValueError):
+                failed.append(item.display)
+        if not startup.autostart_enabled():
+            startup.set_autostart(True)
+        self._autostart = True
+        self.render()
+        self.app.settings_page.sync()
+        if failed:
+            messagebox.showwarning("Baron Hub", t("startup.some_failed", names=", ".join(failed)))
+
+    def _autostart_on(self):
+        startup.set_autostart(True)
+        self._autostart = True
+        self.update_summary()
+        self.app.settings_page.sync()
 
 
 class SettingsPage(Page):
@@ -1026,10 +1149,18 @@ class SettingsPage(Page):
 
     def sync(self):
         cfg = self.app.cfg
-        task = startup.admin_task_enabled()
-        for sw, on in [(self.autostart, startup.autostart_enabled()), (self.admin_start, task),
-                       (self.overlay_start, cfg["overlay_on_start"]), (self.auto_cool, cfg["auto_cool"])]:
+        for sw, on in [(self.overlay_start, cfg["overlay_on_start"]), (self.auto_cool, cfg["auto_cool"])]:
             sw.select() if on else sw.deselect()
+
+        def work():  # schtasks takes a moment: ask it off the window thread
+            task = startup.admin_task_enabled()
+            auto = task or startup.autostart_enabled()
+
+            def put():
+                for sw, on in [(self.autostart, auto), (self.admin_start, task)]:
+                    sw.select() if on else sw.deselect()
+            self.app.call(put)
+        threading.Thread(target=work, daemon=True).start()
         self.theme_menu.set(self.theme_names.get(cfg["theme"], self.theme_names["system"]))
         self.lang_menu.set(self.lang_names.get(cfg["language"], self.lang_names["auto"]))
         self.admin_state.configure(text=t("settings.is_admin") if winapi.is_admin() else t("settings.not_admin"))
@@ -1044,7 +1175,7 @@ class SettingsPage(Page):
 NAV = ["home", "live", "cleaner", "launcher", "startup", "settings"]
 
 
-class BaronHub(ctk.CTk):
+class BaronHub(TitleBarMixin, ctk.CTk):
     def __init__(self, cfg: Config, start_hidden: bool = False):
         self.cfg = cfg
         ctk.set_appearance_mode(cfg["theme"] if cfg["theme"] in ("light", "dark") else "system")
@@ -1079,6 +1210,12 @@ class BaronHub(ctk.CTk):
             "home": self.home, "live": LivePage(self), "cleaner": CleanerPage(self),
             "launcher": LauncherPage(self), "startup": StartupPage(self), "settings": self.settings_page,
         }
+        # All pages sit on top of each other and the chosen one is raised:
+        # switching then costs no re-layout of hundreds of widgets.
+        self.content.grid_rowconfigure(0, weight=1)
+        self.content.grid_columnconfigure(0, weight=1)
+        for page in self.pages.values():
+            page.grid(row=0, column=0, sticky="nsew", padx=20, pady=12)
         self.nav: dict[str, tuple[ctk.CTkFrame, ctk.CTkButton]] = {}
         for key in NAV:
             row = ctk.CTkFrame(side, fg_color="transparent", height=40)
@@ -1121,6 +1258,7 @@ class BaronHub(ctk.CTk):
             if winapi.IS_WINDOWS:
                 window.after(250, lambda: window.iconbitmap(str(ico)))
                 window.iconbitmap(str(ico))
+                window.after(300, lambda: paint_title_bar(window))
             else:
                 from PIL import ImageTk
                 photo = ImageTk.PhotoImage(icons.logo(64))
@@ -1155,13 +1293,15 @@ class BaronHub(ctk.CTk):
 
     # -- navigation ---------------------------------------------------------
     def show_page(self, key: str) -> None:
+        if key == self.current:
+            return
         if self.current:
-            self.pages[self.current].pack_forget()
             mark, b = self.nav[self.current]
             mark.configure(fg_color="transparent")
             b.configure(fg_color="transparent")
-        self.pages[key].pack(fill="both", expand=True, padx=20, pady=12)
-        self.after(50, lambda p=self.pages[key]: p._parent_canvas.yview_moveto(0))  # start at the top
+        page = self.pages[key]
+        page._parent_canvas.yview_moveto(0)  # start at the top
+        page._parent_frame.tkraise()
         mark, b = self.nav[key]
         mark.configure(fg_color=T.ACCENT)
         b.configure(fg_color=T.NAV_SEL)

@@ -282,3 +282,22 @@ def test_old_dark_theme_follows_windows_after_update(tmp_path):
     assert Config(p)["theme"] == "system"
     p.write_text(json.dumps({"theme": "dark", "language": "en"}), encoding="utf-8")
     assert Config(p)["theme"] == "dark"  # chosen on purpose in the new version
+
+
+def test_startup_names_and_advice():
+    from baron_hub.startup import advice_for, clean_name, exe_path
+    assert clean_name("GoogleChromeAutoLaunch_4E874A737D5662A34EBBEADB3A9C4A09") == "Google Chrome"
+    assert clean_name("electron.app.CurseForge") == "CurseForge"
+    assert clean_name("com.alicloud.smartdrive") == "Smartdrive"
+    assert clean_name("RazerAppEngine") == "Razer App Engine"
+    assert exe_path('"C:\\Program Files\\x\\a b.exe" --min') == "C:\\Program Files\\x\\a b.exe"
+    assert exe_path("C:\\a\\b.exe -s") == "C:\\a\\b.exe"
+    assert advice_for("Steam", '"C:\\Steam\\steam.exe" -silent') == "delay"
+    assert advice_for("SecurityHealth", "C:\\Windows\\SecurityHealthSystray.exe") == "keep"
+    assert advice_for("Mystery", "C:\\x\\thing.exe") == "other"
+
+
+def test_title_bar_colour():
+    from baron_hub.winapi import colorref
+    assert colorref("#202020") == 0x202020
+    assert colorref("#ff0080") == 0x8000FF
